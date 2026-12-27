@@ -2,8 +2,8 @@
 //
 // Starts the game in a headless browser, launches Free Flight at the named
 // place with afterburner held, flies for <seconds> of game time and saves a
-// JPEG frame. Places are Free Flight IDs: carrier, canyon (Canyon River),
-// towers, city, mountains, ridge, valley, desert, lake, and ocean.
+// JPEG frame. Valid Free Flight IDs are carrier, canyon (Canyon River), towers,
+// city, mountains, ridge, valley, desert, lake, and ocean.
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import path from 'node:path';

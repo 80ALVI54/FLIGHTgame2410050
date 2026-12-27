@@ -456,6 +456,7 @@ const TERRAIN_FRAG = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
   uniform vec3 uAmbient;
+  uniform vec3 uSkyZenith;
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform vec2 uCloudOffset;
@@ -548,6 +549,17 @@ const TERRAIN_FRAG = /* glsl */ `
     albedo = mix(albedo, snowCol, clamp(snow, 0.0, 1.0));
     albedo = mix(albedo, vec3(0.52, 0.68, 0.80), ice);
 
+    // ---- Canyon river -------------------------------------------------------
+    // White water runs along the canyon floor (same centre line as CANYON in terrain.ts).
+    // It follows the canyon from the south entry at z = 5300 to the basin at z = -17600.
+    float riverCX = 8000.0 + 650.0 * sin((P.z + 4000.0) * 0.00045) + 220.0 * sin(P.z * 0.0013);
+    float riverHalf = 66.0 + 16.0 * sin(P.z * 0.004);
+    float riverEnds = smoothstep(-17600.0, -17450.0, P.z) * (1.0 - smoothstep(5150.0, 5300.0, P.z));
+    float riverMask = (1.0 - smoothstep(riverHalf - 7.0, riverHalf + 7.0, abs(P.x - riverCX))) * riverEnds;
+    vec3 riverCol = mix(vec3(0.045, 0.15, 0.20), vec3(0.10, 0.27, 0.34), n2);
+    riverCol = mix(riverCol, vec3(0.62, 0.72, 0.78), smoothstep(0.55, 0.85, n3) * 0.35);
+    albedo = mix(albedo, riverCol, riverMask);
+
     // ---- Lighting -----------------------------------------------------------
     float ndl = max(dot(N, normalize(uSunDir)), 0.0);
     // Moving cloud shadows; same noise field as the cloud deck.
@@ -568,6 +580,10 @@ const TERRAIN_FRAG = /* glsl */ `
     vec3 H = normalize(V + normalize(uSunDir));
     float spec = pow(max(dot(N, H), 0.0), 48.0) * (snow * 0.35 + ice * 0.55 + 0.02) * sunVis;
     lit += uSunColor * spec;
+    // River sheen: sky reflection at grazing angles and a sharp sun glint on the water.
+    float waterFresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    lit = mix(lit, mix(lit, uSkyZenith * 0.9 + uAmbient * 0.5, 0.35 + 0.55 * waterFresnel), riverMask * 0.6);
+    lit += uSunColor * pow(max(dot(N, H), 0.0), 120.0) * riverMask * 1.6 * sunVis * shadeV;
 
     // ---- White mist near the ground (from mistAt) --------------------------
     float agl = max(P.y - groundY, 0.0);
@@ -587,6 +603,7 @@ export function createTerrainMaterial(): THREE.ShaderMaterial {
       uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.3).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.95, 0.86) },
       uAmbient: { value: new THREE.Color(0.32, 0.40, 0.52) },
+      uSkyZenith: { value: new THREE.Color(0.1, 0.3, 0.65) },
       uFogColor: { value: new THREE.Color(0.62, 0.74, 0.9) },
       uFogDensity: { value: 0.00005 },
       uCloudOffset: { value: new THREE.Vector2() },

@@ -9,7 +9,7 @@ import { loadSettings, qualityParams, saveSettings, type Quality, type Settings 
 import { Effects } from './effects/effects';
 import { CrepuscularRays, type PostParams } from './effects/crepuscular';
 import { MissionRunner } from './gameplay/mission-runner';
-import { CHARACTERS, FREE_FLIGHT_MISSION, FREE_LOCATIONS, getMission, type FreeLocation, type MissionDef } from './gameplay/missions';
+import { CHARACTERS, FREE_FLIGHT_MISSION, FREE_LOCATIONS, type FreeLocation, type MissionDef } from './gameplay/missions';
 import type { CharacterId, Difficulty, MissionHost, MissionResult } from './gameplay/types';
 import type { HUD } from './ui/hud';
 import { Carrier, HANGAR_BAY } from './world/carrier';
@@ -555,9 +555,9 @@ export class Game implements MissionHost {
   // MISSION START / END
   // ==========================================================================
 
-  startMission(missionId: string, opts: { difficulty?: Difficulty; aircraft?: string; freeLocation?: FreeLocation } = {}): void {
-    const def = missionId === 'free' ? FREE_FLIGHT_MISSION : getMission(missionId);
-    if (!def) return;
+  startMission(_missionId: string, opts: { difficulty?: Difficulty; aircraft?: string; freeLocation?: FreeLocation } = {}): void {
+    // The game is free roaming only: every launch uses the single Free Flight map.
+    const def = FREE_FLIGHT_MISSION;
     this.audio.init(this.settings);
     this.audio.applySettings(this.settings);
     // Clean up a previous flight.
@@ -584,7 +584,8 @@ export class Game implements MissionHost {
     this.difficulty = opts.difficulty ?? 'veteran';
     this.score = 0;
     const loc = def.kind === 'free' ? opts.freeLocation ?? FREE_LOCATIONS[0] : undefined;
-    const envKey = def.kind === 'free' ? loc!.env : def.env;
+    // Free Flight is one map with one sky; missions keep their own time of day.
+    const envKey = def.kind === 'free' ? 'world' : def.env;
     this.setEnvironment(envKey);
 
     // Resolve airframe.

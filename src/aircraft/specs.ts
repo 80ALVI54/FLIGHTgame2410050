@@ -1,4 +1,4 @@
-export type AircraftId = 'fa18e' | 'fa18f' | 'f14' | 'darkstar';
+export type AircraftId = 'fa18e' | 'fa18f' | 'f14' | 'mig29' | 'darkstar';
 
 export interface AircraftSpec {
   id: AircraftId;
@@ -173,6 +173,49 @@ export const AIRCRAFT_SPECS: Record<AircraftId, AircraftSpec> = {
     color: 0x7f8d99,
     accent: 0xe0b23a,
   },
+  mig29: {
+    id: 'mig29',
+    name: 'MiG-29 Fulcrum',
+    shortName: 'MiG-29',
+    nickname: 'Fulcrum',
+    role: 'Twin-engine air superiority fighter',
+    description:
+      'A twin-tail, twin-engine fighter in blue splinter camouflage. Fast, light on its feet and happy to pull hard into a turn. Keep energy in the fight and watch the fuel.',
+    mass: 15200,
+    milThrust: 100000,
+    abThrust: 162800,
+    wingArea: 38,
+    cl0: 0.05,
+    clAlpha: 4.2,
+    clMax: 1.5,
+    cd0: 0.022,
+    oswald: 0.76,
+    maxG: 7.5,
+    pitchRate: 1.1,
+    rollRate: 3.0,
+    yawRate: 0.5,
+    stallAlpha: 0.3,
+    machDragStart: 0.76,
+    machDragFull: 1.15,
+    machCd: 0.09,
+    gearDrag: 0.026,
+    brakeDrag: 0.06,
+    fuelBurnMil: 0.18,
+    fuelBurnAB: 1.1,
+    wingspan: 11.36,
+    length: 17.32,
+    height: 4.73,
+    gearClearance: 1.5,
+    vne: 620,
+    cockpit: { x: 0, y: 0.98, z: -3.55 },
+    chase: { x: 0, y: 4.6, z: 22 },
+    weaponType: 'missile',
+    weaponCount: 6,
+    maxFlares: 6,
+    stats: { speed: 78, agility: 88, acceleration: 80, stability: 80 },
+    color: 0xffffff,
+    accent: 0x4fb2cf,
+  },
   darkstar: {
     id: 'darkstar',
     name: 'Darkstar Experimental',
@@ -218,7 +261,7 @@ export const AIRCRAFT_SPECS: Record<AircraftId, AircraftSpec> = {
   },
 };
 
-export const AIRCRAFT_LIST: AircraftSpec[] = [AIRCRAFT_SPECS.fa18e, AIRCRAFT_SPECS.fa18f, AIRCRAFT_SPECS.f14, AIRCRAFT_SPECS.darkstar];
+export const AIRCRAFT_LIST: AircraftSpec[] = [AIRCRAFT_SPECS.fa18e, AIRCRAFT_SPECS.fa18f, AIRCRAFT_SPECS.f14, AIRCRAFT_SPECS.mig29, AIRCRAFT_SPECS.darkstar];
 
 export function isAircraftId(v: string): v is AircraftId {
   return v in AIRCRAFT_SPECS;

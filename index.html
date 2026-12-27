@@ -130,69 +130,26 @@
           <h1 class="title"><span>TOP GUN</span><em>MAVERICK</em></h1>
           <p class="tagline">The sky is not the limit. It is the runway.</p>
           <nav class="menu-list" aria-label="Main menu">
-            <button class="menu-btn primary" data-goto="campaign"><span class="num">01</span><span>START CAMPAIGN</span><i>→</i></button>
-            <button class="menu-btn" data-goto="freeflight"><span class="num">02</span><span>FREE FLIGHT</span><i>→</i></button>
-            <button class="menu-btn" data-goto="training"><span class="num">03</span><span>TRAINING</span><i>→</i></button>
-            <button class="menu-btn" data-goto="dogfight"><span class="num">04</span><span>DOGFIGHT</span><i>→</i></button>
-            <button class="menu-btn" data-goto="aircraft"><span class="num">05</span><span>AIRCRAFT SELECTION</span><i>→</i></button>
-            <button class="menu-btn" data-goto="settings"><span class="num">06</span><span>SETTINGS</span><i>→</i></button>
+            <button class="menu-btn primary" data-goto="freeflight"><span class="num">01</span><span>FLY · FREE ROAMING</span><i>→</i></button>
+            <button class="menu-btn" data-goto="aircraft"><span class="num">02</span><span>AIRCRAFT SELECTION</span><i>→</i></button>
+            <button class="menu-btn" data-goto="settings"><span class="num">03</span><span>SETTINGS</span><i>→</i></button>
           </nav>
           <div class="main-foot">
-            <span><b>6</b> CAMPAIGN MISSIONS</span>
-            <span><b>4</b> FLYABLE AIRCRAFT</span>
-            <span><b>∞</b> PROCEDURAL WORLD</span>
+            <span><b>1</b> MAP</span>
+            <span><b>5</b> FLYABLE AIRCRAFT</span>
+            <span><b>∞</b> FREE ROAMING</span>
           </div>
         </div>
-        <div class="menu-corner">97,000 KM² OF PROCEDURAL MOUNTAINS · CITIES · OCEAN</div>
-      </section>
-
-      <!-- ===================== CAMPAIGN ===================== -->
-      <section id="screen-campaign" class="screen dark-left">
-        <div class="screen-head">
-          <button class="back-btn" data-goto="main">← MAIN MENU</button>
-          <div class="kicker">CAMPAIGN</div>
-          <h2>THE MISSION BOARD</h2>
-          <p>Six flights. One pilot. From the deck of a carrier to a hypersonic edge of the envelope.</p>
-        </div>
-        <div id="campaign-grid" class="card-grid"></div>
-      </section>
-
-      <!-- ===================== BRIEFING ===================== -->
-      <section id="screen-briefing" class="screen dark-left wide-left">
-        <div class="screen-head briefing-head">
-          <button class="back-btn" data-goto="campaign">← MISSION BOARD</button>
-          <div class="kicker" id="brief-kicker">MISSION 01</div>
-          <h2 id="brief-title">THE CARRIER</h2>
-          <p id="brief-tagline">Cold metal. Hot engines. One way off the boat.</p>
-        </div>
-        <div class="briefing-layout">
-          <div class="brief-main">
-            <div class="brief-meta" id="brief-meta"></div>
-            <div class="brief-dialogue" id="brief-dialogue"></div>
-          </div>
-          <aside class="brief-side">
-            <h3>OBJECTIVES</h3>
-            <ol id="brief-objectives"></ol>
-            <h3>DIFFICULTY</h3>
-            <div class="segmented" id="difficulty-seg">
-              <button data-difficulty="recruit">RECRUIT</button>
-              <button data-difficulty="veteran" class="active">VETERAN</button>
-              <button data-difficulty="ace">ACE</button>
-            </div>
-            <p class="difficulty-note" id="difficulty-note">Standard flight envelope. Wingmen are reliable.</p>
-            <button class="launch-btn" id="brief-launch"><span>LAUNCH MISSION</span><i>→</i></button>
-            <div class="best-score" id="brief-best"></div>
-          </aside>
-        </div>
+        <div class="menu-corner">ONE MAP: CANYON RIVER · METRO CITY · COAST RANGE · OCEAN</div>
       </section>
 
       <!-- ===================== FREE FLIGHT ===================== -->
       <section id="screen-freeflight" class="screen dark-left">
         <div class="screen-head">
           <button class="back-btn" data-goto="main">← MAIN MENU</button>
-          <div class="kicker">FREE FLIGHT</div>
-          <h2>CHOOSE YOUR SKY</h2>
-          <p>No objectives. No script. Pick a start point and fly.</p>
+          <div class="kicker">FREE ROAMING</div>
+          <h2>ONE MAP</h2>
+          <p>One carrier-based map, one sky. Ocean, coast range, the canyon and its river, the metro city with its canal, and the salt flats all sit in the same world. No missions. No objectives. No script.</p>
         </div>
         <div id="freeflight-grid" class="card-grid three"></div>
         <div class="freeflight-foot">
@@ -201,25 +158,13 @@
         </div>
       </section>
 
-      <!-- ===================== TRAINING ===================== -->
-      <section id="screen-training" class="screen dark-left">
-        <div class="screen-head">
-          <button class="back-btn" data-goto="main">← MAIN MENU</button>
-          <div class="kicker">TRAINING WING</div>
-          <h2>EARN YOUR WINGS</h2>
-          <p>Practice the three things that decide whether you come home.</p>
-        </div>
-        <div id="training-grid" class="card-grid three"></div>
-        <div class="selected-aircraft" id="training-aircraft"></div>
-      </section>
-
       <!-- ===================== AIRCRAFT SELECTION ===================== -->
       <section id="screen-aircraft" class="screen transparent-left">
         <div class="aircraft-panel">
           <button class="back-btn" data-goto="main">← MAIN MENU</button>
           <div class="kicker">AIRFRAME SELECTION</div>
           <h2>CHOOSE YOUR MACHINE</h2>
-          <p class="panel-note">Drag to rotate the aircraft. This selection applies to Free Flight, Training and Dogfight.</p>
+          <p class="panel-note">Drag to rotate the aircraft. This selection applies to Free Roaming.</p>
           <div id="aircraft-list" class="aircraft-list"></div>
           <div id="aircraft-stats" class="aircraft-stats"></div>
           <button class="launch-btn" id="aircraft-confirm"><span>CONFIRM AIRFRAME</span><i>→</i></button>
@@ -283,33 +228,15 @@
       <!-- ===================== PAUSE ===================== -->
       <div id="screen-pause" class="overlay hidden">
         <div class="overlay-card">
-          <div class="kicker">FLIGHT SUSPENDED</div>
+          <div class="kicker">FREE ROAMING</div>
           <h2>PAUSED</h2>
           <div class="overlay-actions">
             <button class="menu-btn primary" id="pause-resume"><span>RESUME FLIGHT</span><i>→</i></button>
-            <button class="menu-btn" id="pause-restart"><span>RESTART MISSION</span><i>↻</i></button>
-            <button class="menu-btn" id="pause-checkpoint"><span>LAST CHECKPOINT</span><i>⤾</i></button>
+            <button class="menu-btn" id="pause-restart"><span>RESTART FLIGHT</span><i>↻</i></button>
             <button class="menu-btn" id="pause-settings"><span>CONTROLS &amp; SETTINGS</span><i>⚙</i></button>
             <button class="menu-btn" id="pause-quit"><span>ABORT TO MAIN MENU</span><i>×</i></button>
           </div>
           <div class="pause-stats" id="pause-stats"></div>
-        </div>
-      </div>
-
-      <!-- ===================== RESULT ===================== -->
-      <div id="screen-result" class="overlay hidden">
-        <div class="overlay-card result-card">
-          <div class="kicker" id="result-kicker">MISSION COMPLETE</div>
-          <h2 id="result-title">MISSION ACCOMPLISHED</h2>
-          <p id="result-subtitle"></p>
-          <div class="result-grade" id="result-grade">A</div>
-          <div class="result-stats" id="result-stats"></div>
-          <div class="overlay-actions horizontal">
-            <button class="menu-btn primary" id="result-next"><span>NEXT MISSION</span><i>→</i></button>
-            <button class="menu-btn" id="result-retry"><span>FLY AGAIN</span><i>↻</i></button>
-            <button class="menu-btn" id="result-checkpoint"><span>LAST CHECKPOINT</span><i>⤾</i></button>
-            <button class="menu-btn" id="result-menu"><span>MAIN MENU</span><i>×</i></button>
-          </div>
         </div>
       </div>
 
