@@ -17,6 +17,8 @@ import { City } from './world/city';
 import { ENV_PRESETS, SkySystem } from './world/sky';
 import { duskAt } from './world/atmosphere';
 import { MountainForest } from './world/forest';
+import { loadGeographicTerrain } from './world/geodata';
+import { GeographicFeatureStream } from './world/geofeatures';
 import { SunShade } from './world/sunshade';
 import { buildErosion, createOcean, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
 
@@ -64,6 +66,7 @@ export class Game implements MissionHost {
   readonly input: Input;
   terrain!: Terrain;
   city!: City;
+  geographicFeatures: GeographicFeatureStream | null = null;
   forest: MountainForest | null = null;
   erosion!: { canyon: ErosionField; strike: ErosionField };
 
@@ -211,6 +214,9 @@ export class Game implements MissionHost {
   // ==========================================================================
 
   async initWorld(progress: (status: string, pct: number) => void): Promise<void> {
+    progress('LOADING COX’S BAZAR–CHATTOGRAM TERRAIN DATA', 5);
+    await nextFrame();
+    await loadGeographicTerrain();
     const qp = qualityParams(this.quality);
     progress('CUTTING RIVER CHANNELS · HYDRAULIC EROSION', 14);
     await nextFrame();
@@ -223,6 +229,7 @@ export class Game implements MissionHost {
     await nextFrame();
     this.city = new City(qp.cityGrid, this.shade);
     this.scene.add(this.city.group);
+    this.geographicFeatures = await GeographicFeatureStream.create(this.scene, (message) => this.notify(message));
     progress('DRAWING INTERIOR ROOMS & LIGHTING THE DECK', 82);
     await nextFrame();
     this.applyEnvShaders();
@@ -549,6 +556,7 @@ export class Game implements MissionHost {
     this.carrier.update(dt, t);
     const camGround = terrainHeight(this.camera.position.x, this.camera.position.z);
     this.terrain.update(this.camera.position.x, this.camera.position.z, qualityParams(this.quality).budget, Math.max(0, this.camera.position.y - camGround));
+    this.geographicFeatures?.update(this.camera.position.x, this.camera.position.z);
   }
 
   // ==========================================================================
@@ -1121,6 +1129,7 @@ export class Game implements MissionHost {
     const camGround = terrainHeight(cameraFocus.x, cameraFocus.z);
     const agl = Math.max(aglEstimate, cameraFocus.y - camGround);
     this.terrain.update(cameraFocus.x, cameraFocus.z, budget, agl);
+    this.geographicFeatures?.update(cameraFocus.x, cameraFocus.z);
     this.forest?.update(cameraFocus.x, cameraFocus.z);
     this.shade.setStrength(this.sky.shade);
     this.shade.markDirty(lightFocus.x, lightFocus.z, this.sky.sunDir);
@@ -1862,6 +1871,8 @@ export class Game implements MissionHost {
       slowmo: this.slowmo,
       terrainBlocks: this.terrain?.blockCount() ?? 0,
       terrainTriangles: this.terrain?.triangleCount() ?? 0,
+      geographicTiles: this.geographicFeatures?.loadedChunkCount() ?? 0,
+      geographicTilesLoading: this.geographicFeatures?.loadingChunkCount() ?? 0,
       city: this.city?.stats ?? null,
       cityLayout: this.city ? { roads: this.city.layout.roadCells, buildings: this.city.layout.buildingCells, connected: this.city.layout.connectedRoads, islandsRemoved: this.city.layout.removedIslands } : null,
       drawCalls: this.renderer.info.render.calls,

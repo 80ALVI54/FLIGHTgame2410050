@@ -164,3 +164,27 @@ Bottleneck findings:
 - The towers Free Flight launch has no AI wingman in the current mission setup;
   no separate green-jet route was introduced there. Existing Hangman formation
   behavior remains scoped to the missions that spawn him.
+
+## 10. Phase 1 — Cox's Bazar–Chattogram geographic data
+
+- The shared map is georeferenced in UTM zone 46N, anchored at the OSM
+  Chattogram place node and the existing city center. Free Flight's city,
+  ridgeline, valley, lake, coast and open-water launches now map to real
+  locations in the corridor; the carrier start and mission systems remain.
+- `terrainHeight(x, z)` still returns world-space metres. Within the exact
+  91.4–92.5°E, 21.1–22.7°N corridor, it bilinearly samples a clipped
+  1-arc-second Copernicus GLO-30 elevation grid (stored as decimetres).
+  Existing authored canyon and city landmarks remain compatible with flight
+  and collision logic.
+- OpenStreetMap roads, waterways and urban building footprints are clipped to
+  the corridor and stored in 2 km gzip-compressed tiles. Urban footprints are
+  limited to city neighborhoods and loaded within 5 km of the camera; tiles
+  are fetched and meshed asynchronously. Terrain clipmap blocks are also
+  queued and built over successive frames, with only the closest pair primed
+  synchronously.
+- Data attribution is shown in-game. OSM data is © OpenStreetMap contributors
+  under the ODbL; Copernicus GLO-30 is identified as the elevation source.
+- Offline derivation: `python3 scripts/prepare_corridor_data.py`. It requires
+  Pillow and NumPy and refuses to overwrite existing output. Satellite imagery
+  is not part of this phase. `npm run verify:corridor` checks geographic
+  alignment, terrain heights, launch clearance, clipmap seams and map streaming.

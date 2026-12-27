@@ -4,12 +4,14 @@ import type { Quality } from '../core/settings';
 import { qualityParams } from '../core/settings';
 import { MIST_GLSL } from './atmosphere';
 import { SHADE_GLSL } from './sunshade';
+import { sampleGeographicHeight } from './geodata';
+import { GEOGRAPHIC_ORIGIN } from './georeference';
 
 // ============================================================================
 // WORLD LAYOUT
 // ============================================================================
 
-export const CITY = { x: 8500, z: 13500, radius: 2850, baseY: 175, tile: 46, grid: 11 };
+export const CITY = { x: GEOGRAPHIC_ORIGIN.worldX, z: GEOGRAPHIC_ORIGIN.worldZ, radius: 2850, baseY: 20, tile: 46, grid: 11 };
 export const SALT_Y = 455;
 
 export interface CorridorDef {
@@ -383,6 +385,8 @@ function corridorHeight(p: CorridorDef, x: number, z: number): number {
 
 /** World-space terrain height in metres. Used for rendering, collision and missions. */
 export function terrainHeight(x: number, z: number): number {
+  const geographicHeight = sampleGeographicHeight(x, z);
+  const baseHeight = geographicHeight ?? baseHeightRaw(x, z);
   let corrMask = 0;
   let corrY = 0;
   for (let i = 0; i < CORRIDORS.length; i++) {
@@ -397,9 +401,9 @@ export function terrainHeight(x: number, z: number): number {
   if (corrMask >= 0.9995) {
     h = corrY;
   } else if (corrMask > 0.0005) {
-    h = lerp(baseHeightRaw(x, z), corrY, corrMask);
+    h = lerp(baseHeight, corrY, corrMask);
   } else {
-    h = baseHeightRaw(x, z);
+    h = baseHeight;
   }
 
   // City basin: flatten a broad coastal plateau for the procedural city.
@@ -412,8 +416,8 @@ export function terrainHeight(x: number, z: number): number {
     h = lerp(h, CITY.baseY + micro, cm);
   }
 
-  // Hypersonic test corridor: a long salt flat running east from the test range.
-  if (x > 22500) {
+  // Keep the legacy test flat only outside the georeferenced corridor.
+  if (geographicHeight === null && x > 22500) {
     const m1 = smoothstep(22500, 24500, x);
     const m2 = 1 - smoothstep(3600, 5200, Math.abs(z + 3500));
     const m = m1 * m2;
@@ -633,6 +637,13 @@ interface ClipLevel {
   skipBelow: number;
 }
 
+interface TerrainBlockJob {
+  level: number;
+  bx: number;
+  bz: number;
+  dist: number;
+}
+
 /**
  * Geometry clipmap terrain.
  *
@@ -649,6 +660,12 @@ export class Terrain {
   readonly levels: ClipLevel[] = [];
   private scene: THREE.Scene;
   private pending = new Set<string>();
+  private buildQueue: TerrainBlockJob[] = [];
+  private buildScheduled = false;
+  private buildBudget = 2;
+  private currentX = 0;
+  private currentZ = 0;
+  private disposed = false;
 
   constructor(scene: THREE.Scene, quality: Quality = 'medium', erosion?: { canyon: ErosionField; strike: ErosionField }) {
     this.scene = scene;
@@ -759,8 +776,10 @@ export class Terrain {
    * @param budget maximum number of new blocks generated this call.
    */
   update(x: number, z: number, budget = 12, agl = 0): void {
+    this.currentX = x;
+    this.currentZ = z;
     const skippedBelow = agl > 2600 ? 3 : agl > 1300 ? 2 : agl > 500 ? 1 : 0;
-    const queue: { level: number; bx: number; bz: number; dist: number }[] = [];
+    const queue: TerrainBlockJob[] = [];
     for (let l = 0; l < this.levels.length; l++) {
       const level = this.levels[l];
       const cbx = Math.floor(x / level.blockSize);
@@ -786,39 +805,73 @@ export class Terrain {
       }
     }
     queue.sort((a, b) => a.level - b.level || a.dist - b.dist);
-    const count = Math.min(queue.length, budget);
-    for (let i = 0; i < count; i++) {
-      const q = queue[i];
-      const level = this.levels[q.level];
-      const key = `${q.bx},${q.bz}`;
-      if (level.blocks.has(key)) continue;
-      const mesh = this.makeBlock(q.level, q.bx, q.bz);
-      this.group.add(mesh);
-      level.blocks.set(key, mesh);
+    this.buildQueue = this.buildQueue.filter((job) => {
+      const level = this.levels[job.level];
+      const centerX = Math.floor(x / level.blockSize);
+      const centerZ = Math.floor(z / level.blockSize);
+      const keep =
+        job.level >= skippedBelow &&
+        Math.abs(job.bx - centerX) <= level.half + 1 &&
+        Math.abs(job.bz - centerZ) <= level.half + 1;
+      if (!keep) this.pending.delete(`${job.level}:${job.bx},${job.bz}`);
+      return keep;
+    });
+    for (const job of queue) {
+      const key = `${job.level}:${job.bx},${job.bz}`;
+      if (!this.pending.has(key)) {
+        this.pending.add(key);
+        this.buildQueue.push(job);
+      }
     }
+    this.buildQueue.sort((a, b) => a.level - b.level || a.dist - b.dist);
+    this.buildBudget = Math.max(1, Math.min(3, Math.floor(budget)));
+    this.scheduleBuilds();
   }
 
-  /** Synchronously build all clip levels around a point (used on mission start). */
-  prime(x: number, z: number): void {
-    for (let l = 0; l < this.levels.length; l++) {
-      const level = this.levels[l];
-      const cbx = Math.floor(x / level.blockSize);
-      const cbz = Math.floor(z / level.blockSize);
-      for (const [key, mesh] of level.blocks) {
-        const [bx, bz] = key.split(',').map(Number);
-        if (Math.abs(bx - cbx) > level.half + 1 || Math.abs(bz - cbz) > level.half + 1) {
-          this.group.remove(mesh);
-          mesh.geometry.dispose();
-          (mesh.material as THREE.Material).dispose();
-          level.blocks.delete(key);
-        }
-      }
-      for (const key of this.wanted(l, x, z)) {
-        const [bx, bz] = key.split(',').map(Number);
-        const mesh = this.makeBlock(l, bx, bz);
+  private scheduleBuilds(): void {
+    if (this.buildScheduled || this.disposed || this.buildQueue.length === 0) return;
+    this.buildScheduled = true;
+    requestAnimationFrame(() => {
+      this.buildScheduled = false;
+      if (this.disposed) return;
+      let built = 0;
+      while (built < this.buildBudget && this.buildQueue.length > 0) {
+        const job = this.buildQueue.shift()!;
+        const key = `${job.level}:${job.bx},${job.bz}`;
+        this.pending.delete(key);
+        const level = this.levels[job.level];
+        const cbx = Math.floor(this.currentX / level.blockSize);
+        const cbz = Math.floor(this.currentZ / level.blockSize);
+        if (Math.abs(job.bx - cbx) > level.half + 1 || Math.abs(job.bz - cbz) > level.half + 1) continue;
+        const blockKey = `${job.bx},${job.bz}`;
+        if (level.blocks.has(blockKey)) continue;
+        const mesh = this.makeBlock(job.level, job.bx, job.bz);
         this.group.add(mesh);
-        level.blocks.set(key, mesh);
+        level.blocks.set(blockKey, mesh);
+        built++;
       }
+      this.scheduleBuilds();
+    });
+  }
+
+  private buildBlockImmediately(levelIndex: number, bx: number, bz: number): void {
+    const level = this.levels[levelIndex];
+    const key = `${bx},${bz}`;
+    const queueKey = `${levelIndex}:${key}`;
+    if (level.blocks.has(key)) return;
+    this.pending.delete(queueKey);
+    this.buildQueue = this.buildQueue.filter((job) => `${job.level}:${job.bx},${job.bz}` !== queueKey);
+    const mesh = this.makeBlock(levelIndex, bx, bz);
+    this.group.add(mesh);
+    level.blocks.set(key, mesh);
+  }
+
+  /** Build the closest blocks immediately and stream the remaining clipmap asynchronously. */
+  prime(x: number, z: number): void {
+    this.update(x, z, 12, 0);
+    for (let l = 0; l < Math.min(2, this.levels.length); l++) {
+      const level = this.levels[l];
+      this.buildBlockImmediately(l, Math.floor(x / level.blockSize), Math.floor(z / level.blockSize));
     }
   }
 
@@ -836,6 +889,9 @@ export class Terrain {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.buildQueue = [];
+    this.pending.clear();
     for (const level of this.levels) {
       for (const mesh of level.blocks.values()) {
         this.group.remove(mesh);
