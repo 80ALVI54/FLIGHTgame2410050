@@ -385,25 +385,35 @@ export interface FreeLocation {
   airspeed: number;
 }
 
+/**
+ * The single Free Flight map. It is carrier based: you start beside the USS
+ * Theodore Roosevelt, and every region sits in the same world and same sky:
+ * open ocean, coast range, ridgeline, valley, the gap canyon, the city and
+ * the salt flats. No loading, no separate maps.
+ */
 export const FREE_LOCATIONS: FreeLocation[] = [
   {
     id: 'carrier',
-    title: 'CARRIER AIRSPACE',
-    tag: 'PACIFIC · DAWN',
-    description: 'Launch over open water beside the USS Theodore Roosevelt and fly the dawn coastline.',
-    env: 'carrier',
+    title: 'CARRIER · ONE MAP',
+    tag: 'PACIFIC · GOLDEN HOUR',
+    description: 'Start beside the USS Theodore Roosevelt. One map holds it all: ocean, coast range, ridgeline, valley, the gap canyon, the city and the salt flats.',
+    env: 'world',
     x: -30000,
     z: 1500,
     altAGL: 420,
     heading: 0,
     airspeed: 150,
   },
+];
+
+/** Places inside the one map. They are not separate maps; use them to jump straight to a region. */
+export const FREE_SPOTS: FreeLocation[] = [
   {
     id: 'canyon',
     title: 'CANYON ENTRY',
     tag: 'MOUNTAINS · GOLDEN HOUR',
     description: 'Start at the south entrance of the eroded canyon and fly the gap by choice, not by clock.',
-    env: 'canyon',
+    env: 'world',
     x: 7515,
     z: 4550,
     altAGL: 120,
@@ -415,7 +425,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'TWIN TOWERS',
     tag: 'PROCEDURAL CITY · TOWERS',
     description: 'Fly past the twin round towers and their glowing glass bridge.',
-    env: 'freeCity',
+    env: 'world',
     x: 8500,
     z: 14300,
     altAGL: 310,
@@ -427,7 +437,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'METRO FLYOVER',
     tag: 'PROCEDURAL CITY · LATE AFTERNOON',
     description: 'Skim the rooftops of a fully procedural city with streets, bridges, rooftops and lit interiors.',
-    env: 'freeCity',
+    env: 'world',
     x: 8500,
     z: 15250,
     altAGL: 430,
@@ -439,7 +449,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'COAST RANGE',
     tag: 'ALPINE · MORNING',
     description: 'High peaks, snowfields and sharp ridges beside the ocean. Practice energy management and aerobatics.',
-    env: 'freeMountains',
+    env: 'world',
     x: -5200,
     z: -1500,
     altAGL: 1700,
@@ -451,7 +461,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'RIDGELINE',
     tag: 'ALPINE · MORNING',
     description: 'Sun behind the crest, valley in cool shade.',
-    env: 'freeMountains',
+    env: 'world',
     x: -4200,
     z: -2600,
     altAGL: 900,
@@ -463,7 +473,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'VALLEY',
     tag: 'ALPINE · MORNING',
     description: 'Low in the valley.',
-    env: 'freeMountains',
+    env: 'world',
     x: -4800,
     z: -1800,
     altAGL: 200,
@@ -475,7 +485,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'SALT FLATS',
     tag: 'HIGH DESERT · MIDDAY',
     description: 'A long open salt flat for low passes and high-speed runs. Try the Darkstar here.',
-    env: 'freeDesert',
+    env: 'world',
     x: 26000,
     z: -3500,
     altAGL: 1200,
@@ -487,7 +497,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'LAKE RUN',
     tag: 'OPEN WATER · LOW LEVEL',
     description: 'Low and fast over flat water just off the coast. The place for Mach runs, vapour cones and spray walls.',
-    env: 'freeOcean',
+    env: 'world',
     x: -24500,
     z: 4000,
     altAGL: 112,
@@ -499,7 +509,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     title: 'OPEN OCEAN',
     tag: 'PACIFIC · MORNING',
     description: 'Nothing but water and horizon. Test top speed, stall recovery and low-level handling.',
-    env: 'freeOcean',
+    env: 'world',
     x: -29000,
     z: -14000,
     altAGL: 700,

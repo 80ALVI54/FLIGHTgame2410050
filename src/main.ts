@@ -8,6 +8,7 @@ import {
   CHARACTERS,
   DIFFICULTY_NOTES,
   FREE_LOCATIONS,
+  FREE_SPOTS,
   TRAINING,
   getMission,
   type FreeLocation,
@@ -586,7 +587,7 @@ async function boot(): Promise<void> {
       } else hideOverlays();
     },
     debugMissions: CAMPAIGN,
-    debugLocations: FREE_LOCATIONS,
+    debugLocations: [...FREE_LOCATIONS, ...FREE_SPOTS],
     debugGetState: () => ({ state: game.state, stage: game.stage, screen: currentScreen, mission: game.runner?.def.id, difficulty: game.difficulty }),
   };
   (window as unknown as Record<string, unknown>).__MAVERICK__ = api;

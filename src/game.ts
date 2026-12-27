@@ -568,7 +568,8 @@ export class Game implements MissionHost {
     this.difficulty = opts.difficulty ?? 'veteran';
     this.score = 0;
     const loc = def.kind === 'free' ? opts.freeLocation ?? FREE_LOCATIONS[0] : undefined;
-    const envKey = def.kind === 'free' ? loc!.env : def.env;
+    // Free Flight is one map with one sky; missions keep their own time of day.
+    const envKey = def.kind === 'free' ? 'world' : def.env;
     this.setEnvironment(envKey);
 
     // Resolve airframe.
