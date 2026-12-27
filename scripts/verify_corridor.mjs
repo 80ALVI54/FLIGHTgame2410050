@@ -126,6 +126,71 @@ try {
     };
   });
 
+  await page.evaluate(() => window.__MAVERICK__.debugStart('free', { aircraft: 'fa18e' }));
+  const carrierDeck = await page.evaluate(async () => {
+    const game = window.__MAVERICK__.game;
+    const { MissionRunner } = await import('/src/gameplay/mission-runner.ts');
+    game.runner?.destroy();
+    const def = {
+      id: 'carrier',
+      kind: 'campaign',
+      index: '01',
+      title: 'Carrier launch check',
+      tagline: '',
+      description: '',
+      aircraft: 'fa18e',
+      env: 'world',
+      location: 'carrier',
+      timeOfDay: 'day',
+      duration: '',
+      brief: [],
+      objectives: ['Walk', 'Start engines', 'Launch', 'Fly', 'Land'],
+    };
+    const runner = new MissionRunner(def, game);
+    game.runner = runner;
+    game.missionDef = def;
+    const deckPosition = game.player.position.clone();
+    if (!game.player.onDeck || !game.player.gearDown) throw new Error('Carrier startup did not place the aircraft on deck.');
+    runner.stage = 'startup';
+    return { deckPosition: deckPosition.toArray() };
+  });
+  await page.keyboard.down('e');
+  const startup = await page.evaluate(() => {
+    const game = window.__MAVERICK__.game;
+    game.updateCarrierLaunch(0.016);
+    return game.engineStarting;
+  });
+  await page.keyboard.up('e');
+  if (!startup) throw new Error('Carrier engine-start input was not accepted.');
+  await page.evaluate(() => window.__MAVERICK__.game.updateCarrierLaunch(3.2));
+  await page.evaluate(() => {
+    const game = window.__MAVERICK__.game;
+    if (game.runner.stage !== 'catapult') throw new Error(`Carrier startup ended in ${game.runner.stage}, not catapult.`);
+  });
+  await page.keyboard.down('Space');
+  const takeoff = await page.evaluate(() => {
+    const game = window.__MAVERICK__.game;
+    const deckPosition = game.player.position.clone();
+    game.updateCarrierLaunch(1.5);
+    if (!game.catapultMoving) throw new Error('Carrier shuttle did not begin moving.');
+    game.updateCarrierLaunch(2.4);
+    return {
+      stage: game.runner.stage,
+      onDeck: game.player.onDeck,
+      gearDown: game.player.gearDown,
+      speed: game.player.velocity.length(),
+      travel: game.player.position.distanceTo(deckPosition),
+    };
+  });
+  await page.keyboard.up('Space');
+  assert.equal(takeoff.stage, 'flight');
+  assert.equal(takeoff.onDeck, false);
+  assert.equal(takeoff.gearDown, false);
+  assert.ok(takeoff.speed >= 85, `Carrier launch speed too low: ${takeoff.speed} m/s`);
+  assert.ok(takeoff.travel >= 80, `Carrier launch distance too short: ${takeoff.travel} m`);
+  result.carrierDeck = carrierDeck;
+  result.carrierTakeoff = takeoff;
+
   assert.equal(pageErrors.length, 0, `Browser errors: ${pageErrors.join('; ')}`);
   console.log(JSON.stringify(result, null, 2));
 } finally {
