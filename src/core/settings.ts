@@ -79,9 +79,9 @@ export function qualityParams(q: Quality): {
   budget: number;
 } {
   const dpr = window.devicePixelRatio || 1;
-  if (q === 'low') return { pixelRatio: 0.8, antialias: false, shadow: 0, baseSpacing: 20, levels: 6, clouds: 50, cityGrid: 11, budget: 8 };
-  if (q === 'high') return { pixelRatio: Math.min(dpr, 1.6), antialias: true, shadow: 2048, baseSpacing: 12, levels: 7, clouds: 120, cityGrid: 15, budget: 18 };
-  if (q === 'ultra') return { pixelRatio: Math.min(dpr, 2), antialias: true, shadow: 2048, baseSpacing: 10, levels: 8, clouds: 150, cityGrid: 17, budget: 24 };
-  if (q === 'cinematic') return { pixelRatio: Math.min(dpr, 2.5), antialias: true, shadow: 4096, baseSpacing: 8, levels: 8, clouds: 190, cityGrid: 19, budget: 30 };
-  return { pixelRatio: Math.min(dpr, 1.2), antialias: true, shadow: 1024, baseSpacing: 14, levels: 7, clouds: 84, cityGrid: 13, budget: 12 };
+  if (q === 'low') return { pixelRatio: 0.8, antialias: false, shadow: 0, baseSpacing: 20, levels: 6, clouds: 50, cityGrid: 25, budget: 8 };
+  if (q === 'high') return { pixelRatio: Math.min(dpr, 1.6), antialias: true, shadow: 2048, baseSpacing: 12, levels: 7, clouds: 120, cityGrid: 39, budget: 18 };
+  if (q === 'ultra') return { pixelRatio: Math.min(dpr, 2), antialias: true, shadow: 2048, baseSpacing: 10, levels: 8, clouds: 150, cityGrid: 45, budget: 24 };
+  if (q === 'cinematic') return { pixelRatio: Math.min(dpr, 2.5), antialias: true, shadow: 4096, baseSpacing: 8, levels: 8, clouds: 190, cityGrid: 51, budget: 30 };
+  return { pixelRatio: Math.min(dpr, 1.2), antialias: true, shadow: 1024, baseSpacing: 14, levels: 7, clouds: 84, cityGrid: 33, budget: 12 };
 }

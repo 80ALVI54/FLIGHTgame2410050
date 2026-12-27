@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { clamp, fbm, hash2, lerp, ridged, RNG, smoothstep, valueNoise } from '../core/math';
 import type { Quality } from '../core/settings';
 import { qualityParams } from '../core/settings';
+import { MIST_GLSL } from './atmosphere';
+import { SHADE_GLSL } from './sunshade';
 
 // ============================================================================
 // WORLD LAYOUT
@@ -456,6 +458,9 @@ const TERRAIN_FRAG = /* glsl */ `
   uniform float uCloudCoverage;
   uniform float uTime;
   uniform float uSnowLine;
+  uniform float uMistAmount;
+  ${SHADE_GLSL}
+  ${MIST_GLSL}
 
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -546,25 +551,25 @@ const TERRAIN_FRAG = /* glsl */ `
     float cloudField = fbm(cp * 2.4 + vec2(3.1, 7.7));
     float cloudShadow = smoothstep(0.46, 0.70, cloudField) * uCloudCoverage;
     float sunVis = 1.0 - cloudShadow * 0.62;
+    // Mountain shade from the 6 x 7 km shadow-height map.
+    float shadeV = shadeVisibility(P, 34.0);
+    float groundY = shadeTerrain(P);
 
-    // Simple bounce/sky ambient, stronger on upward faces.
-    vec3 ambient = uAmbient * (0.55 + 0.45 * N.y);
-    vec3 lit = albedo * (ambient + uSunColor * ndl * sunVis);
+    // Simple bounce/sky ambient, stronger on upward faces. In shade the cool
+    // sky light keeps the rock, snow and grass detail visible.
+    vec3 ambient = uAmbient * (0.55 + 0.45 * N.y) * mix(1.25, 1.0, shadeV);
+    vec3 lit = albedo * (ambient + uSunColor * ndl * sunVis * shadeV);
     // Slight specular glint on snow and ice.
     vec3 V = normalize(cameraPosition - P);
     vec3 H = normalize(V + normalize(uSunDir));
     float spec = pow(max(dot(N, H), 0.0), 48.0) * (snow * 0.35 + ice * 0.55 + 0.02) * sunVis;
     lit += uSunColor * spec;
 
-    // ---- White mist near the ground ----------------------------------------
-    float mist = smoothstep(120.0, 0.0, P.y) * 0.35;
-    lit = mix(lit, vec3(0.85, 0.90, 0.95), mist);
-    // ---- Aerial perspective -------------------------------------------------
-    float dist = length(cameraPosition - P);
-    float fogF = 1.0 - exp(-dist * uFogDensity);
-    // Blue distance shift from Rayleigh scattering.
-    vec3 haze = mix(uFogColor, vec3(0.42, 0.60, 0.86), 0.35 * (1.0 - exp(-dist * 0.000012)));
-    lit = mix(lit, haze, clamp(fogF, 0.0, 0.96));
+    // ---- White mist near the ground (from mistAt) --------------------------
+    float agl = max(P.y - groundY, 0.0);
+    float mist = mistAt(agl, P.xz) * uMistAmount;
+    lit = mix(lit, vec3(0.86, 0.91, 0.96) * (0.55 + 0.45 * shadeV), clamp(mist * 0.11, 0.0, 0.22));
+    // Aerial perspective is applied once for everything in the atmosphere pass.
 
     gl_FragColor = vec4(lit, 1.0);
     #include <tonemapping_fragment>
@@ -584,6 +589,10 @@ export function createTerrainMaterial(): THREE.ShaderMaterial {
       uCloudCoverage: { value: 0.45 },
       uTime: { value: 0 },
       uSnowLine: { value: 1480 },
+      uMistAmount: { value: 1 },
+      uShadeTex: { value: null },
+      uShadeRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uShadeStrength: { value: 1 },
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
@@ -841,6 +850,7 @@ const OCEAN_FRAG = /* glsl */ `
   uniform vec3 uFogColor;
   uniform float uFogDensity;
   uniform float uTime;
+  ${SHADE_GLSL}
 
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float noise(vec2 p) {
@@ -856,11 +866,14 @@ const OCEAN_FRAG = /* glsl */ `
     vec3 P = vWorldPos;
     vec2 p = P.xz;
     float t = uTime;
-    float e = 2.5;
+    float oceanDist = length(cameraPosition - P);
+    // Calm the small wave normals with distance so the far sea does not sparkle.
+    float e = 2.5 + oceanDist * 0.0012;
     float h0 = waves(p, t);
     float hx = waves(p + vec2(e, 0.0), t);
     float hz = waves(p + vec2(0.0, e), t);
-    vec3 N = normalize(vec3((h0 - hx) * 0.9, 1.0, (h0 - hz) * 0.9));
+    float waveAmp = 0.9 * exp(-oceanDist * 0.000055);
+    vec3 N = normalize(vec3((h0 - hx) * waveAmp, 1.0, (h0 - hz) * waveAmp));
     vec3 V = normalize(cameraPosition - P);
     vec3 L = normalize(uSunDir);
     float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
@@ -875,12 +888,12 @@ const OCEAN_FRAG = /* glsl */ `
     vec3 col = mix(deep, skyRef, fres);
     vec3 H = normalize(L + V);
     float spec = pow(max(dot(N, H), 0.0), 220.0) * 3.2 + pow(max(dot(N, H), 0.0), 24.0) * 0.28;
-    col += uSunColor * spec;
-    float foam = smoothstep(0.80, 0.93, h0) * (0.3 + 0.7 * noise(p * 0.8 + t * 0.4));
-    col = mix(col, vec3(0.82, 0.90, 0.94), foam * 0.28);
-    float dist = length(cameraPosition - P);
-    float fogF = 1.0 - exp(-dist * uFogDensity);
-    col = mix(col, uFogColor, clamp(fogF, 0.0, 0.98));
+    // Water falls into the mountain shade like the land around it.
+    float shadeV = shadeVisibility(vec3(P.x, 0.0, P.z), 18.0);
+    col += uSunColor * spec * shadeV;
+    col = mix(col * vec3(0.72, 0.80, 0.92), col, mix(0.35, 1.0, shadeV));
+    float foam = smoothstep(0.80, 0.93, h0) * (0.3 + 0.7 * noise(p * 0.8 + t * 0.4)) * exp(-oceanDist * 0.00012);
+    col = mix(col, vec3(0.82, 0.90, 0.94), foam * 0.28 * (0.4 + 0.6 * shadeV));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -902,6 +915,9 @@ export function createOcean(scene: THREE.Scene): Ocean {
       uFogColor: { value: new THREE.Color(0.62, 0.74, 0.9) },
       uFogDensity: { value: 0.00005 },
       uTime: { value: 0 },
+      uShadeTex: { value: null },
+      uShadeRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uShadeStrength: { value: 1 },
     },
     vertexShader: OCEAN_VERT,
     fragmentShader: OCEAN_FRAG,

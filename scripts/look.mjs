@@ -77,6 +77,7 @@ try {
   const info = await page.evaluate(() => {
     const M = window.__MAVERICK__;
     M.debugPause?.();
+    M.debugOpenOverlay?.('none');
     return M.debugInfo();
   });
   // One frame to settle after the pause.
