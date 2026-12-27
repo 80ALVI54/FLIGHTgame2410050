@@ -151,7 +151,7 @@ function wingGeometry(points: [number, number][], thickness: number): THREE.Buff
   // Add per-vertex material attributes: panel index, crevice shade, edge wear.
   // Panel index goes from 0 at root to 1 at tip; crevice shade increases toward trailing edge;
   // edge wear increases toward tip.
-  const pa = new THREE.BufferAttribute(new Float32Array(3 * geo.attributes.position.count), false);
+  const pa = new THREE.BufferAttribute(new Float32Array(3 * geo.attributes.position.count), 3);
   for (let i = 0; i < geo.attributes.position.count; i++) {
     const x = geo.attributes.position.getX(i);
     const z = geo.attributes.position.getZ(i);
@@ -197,7 +197,7 @@ function latheBody(profile: [number, number][], length: number, radial = 22, ySc
   // Add per-vertex material attributes: panel index, crevice shade, edge wear.
   // Panel index varies around the ring (0 at front, 1 at rear), crevice shade
   // increases toward the trailing edge (higher V), and edge wear increases toward tips.
-  const pa = new THREE.BufferAttribute(new Float32Array(3 * uv.count), false);
+  const pa = new THREE.BufferAttribute(new Float32Array(3 * uv.count), 3);
   for (let i = 0; i < uv.count; i++) {
     const ring = Math.floor(i / radial) % radial;
     const v = uv.getY(i);
