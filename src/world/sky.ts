@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, DEG, smoothstep } from '../core/math';
 import type { Quality } from '../core/settings';
+import { duskAt } from './atmosphere';
 import { Atmosphere, SKY_LUT_GLSL, sunLightStrength } from './atmosphere';
 
 export interface EnvPreset {
@@ -29,10 +30,8 @@ export const ENV_PRESETS: Record<string, EnvPreset> = {
   darkstar: { sunElevation: 52, sunAzimuth: 150, fogDensity: 0.000032, cloudCoverage: 0.5, cloudBase: 3400, cloudWind: 16, godRays: 0.1, snowLine: 1600, mist: 0.25, shade: 1 },
   strike: { sunElevation: 8, sunAzimuth: 286, fogDensity: 0.000055, cloudCoverage: 0.44, cloudBase: 3500, cloudWind: 12, godRays: 1.15, snowLine: 1380, mist: 0.6, shade: 1 },
   dogfight: { sunElevation: 47, sunAzimuth: 205, fogDensity: 0.00005, cloudCoverage: 0.4, cloudBase: 3900, cloudWind: 9, godRays: 0.15, snowLine: 1520, mist: 0.45, shade: 1 },
-  freeCity: { sunElevation: 9, sunAzimuth: 224, fogDensity: 0.000052, cloudCoverage: 0.3, cloudBase: 3300, cloudWind: 8, godRays: 0.12, snowLine: 1500, exposure: 1.0, mist: 0.22, shade: 0, dusk: 1 },
-  freeMountains: { sunElevation: 24, sunAzimuth: 130, fogDensity: 0.000048, cloudCoverage: 0.4, cloudBase: 4100, cloudWind: 9, godRays: 0.6, snowLine: 2080, exposure: 1.0, mist: 0.9, shade: 1 },
-  freeOcean: { sunElevation: 17, sunAzimuth: 95, fogDensity: 0.00006, cloudCoverage: 0.36, cloudBase: 2800, cloudWind: 8, godRays: 0.4, snowLine: 1500, mist: 0.35, shade: 1 },
-  freeDesert: { sunElevation: 36, sunAzimuth: 210, fogDensity: 0.00004, cloudCoverage: 0.2, cloudBase: 4600, cloudWind: 11, godRays: 0.2, snowLine: 1700, mist: 0.2, shade: 1 },
+  // The one Free Flight map: low golden sun; the dusk builds up near the city.
+  world: { sunElevation: 16, sunAzimuth: 130, fogDensity: 0.00005, cloudCoverage: 0.38, cloudBase: 3800, cloudWind: 10, godRays: 0.75, snowLine: 2080, exposure: 1.0, mist: 0.68, shade: 1, dusk: 1 },
   menu: { sunElevation: 13, sunAzimuth: 246, fogDensity: 0.000044, cloudCoverage: 0.46, cloudBase: 3600, cloudWind: 10, godRays: 1.0, snowLine: 1420, mist: 0.7, shade: 1 },
 };
 
@@ -159,6 +158,8 @@ export class SkySystem {
   dusk = 0;
   rayStrength = 0.5;
   sunPower = 2.6;
+  /** How much dusk shows at the camera; 1 near the city, 0.1 out in the ranges. */
+  private duskLocal = 1;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -266,6 +267,7 @@ export class SkySystem {
     this.mist = preset.mist ?? 0.6;
     this.shade = preset.shade ?? 1.0;
     this.dusk = preset.dusk ?? 0;
+    this.duskLocal = 1;
     this.rayStrength = (preset.godRays ?? 0.5) * (0.35 + 0.65 * low);
 
     this.sunLight.color.copy(this.atmo.sunColor);
@@ -309,7 +311,7 @@ export class SkySystem {
     u.uFogColor.value.copy(this.colors.fog);
     u.uCloudCoverage.value = this.preset.cloudCoverage;
     u.uSunset.value = 1 - smoothstep(4, 32, this.preset.sunElevation);
-    u.uDusk.value = this.dusk;
+    u.uDusk.value = this.dusk * this.duskLocal;
     u.uTime.value = this.time;
     u.uCloudOffset.value.copy(this.cloudOffset);
   }
@@ -326,6 +328,8 @@ export class SkySystem {
   update(dt: number, camera: THREE.Camera, focus: THREE.Vector3 | null): number {
     this.time += dt;
     const cameraPos = camera.position;
+    // One map, one sun: the pink-orange dusk lives around the city only.
+    this.duskLocal = this.dusk > 0 ? 0.1 + 0.9 * duskAt(cameraPos.x, cameraPos.z) : 1;
     this.skyMesh.position.copy(cameraPos);
     const wind = this.preset.cloudWind;
     this.cloudOffset.x += wind * dt * 0.00021;
