@@ -653,6 +653,243 @@ function buildF14(opts: ModelOptions): AircraftModel {
   return result;
 }
 
+let splinterCamo: THREE.CanvasTexture | null = null;
+/** Blue digital splinter camouflage for the MiG-29 airframe (tileable canvas texture). */
+function blueSplinterCamo(): THREE.CanvasTexture {
+  if (splinterCamo) return splinterCamo;
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#5f9fd0';
+  ctx.fillRect(0, 0, S, S);
+  const cols = ['#8cc0e2', '#2e6fae', '#173a6b', '#4fb2cf', '#1f4f8a', '#6fb6dd'];
+  let seed = 0x29c0ffee;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const cell = 16;
+  // Draw with wrap copies so the texture tiles on the fuselage and wings.
+  const block = (color: string, x: number, y: number, w: number, h: number) => {
+    ctx.fillStyle = color;
+    for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) ctx.fillRect(x + ox, y + oy, w, h);
+  };
+  for (let i = 0; i < 150; i++) {
+    const col = cols[Math.floor(rnd() * cols.length)];
+    const w = cell * (2 + Math.floor(rnd() * 5));
+    const h = cell * (1 + Math.floor(rnd() * 3));
+    block(col, Math.floor(rnd() * (S / cell)) * cell, Math.floor(rnd() * (S / cell)) * cell, w, h);
+  }
+  // Small pixel steps on the block edges for the digital splinter look.
+  for (let i = 0; i < 190; i++) {
+    const col = cols[Math.floor(rnd() * cols.length)];
+    block(col, Math.floor(rnd() * (S / cell)) * cell, Math.floor(rnd() * (S / cell)) * cell, cell * (1 + Math.floor(rnd() * 2)), cell);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  splinterCamo = tex;
+  return tex;
+}
+
+/** Twin-tail, twin-engine fighter in blue splinter camouflage (MiG-29 look-alike). */
+function buildMig29(opts: ModelOptions): AircraftModel {
+  const spec = AIRCRAFT_SPECS.mig29;
+  const enemy = !!opts.enemy;
+  const bodyColor = opts.livery ?? (enemy ? 0x3d4248 : spec.color);
+  const accent = opts.accent ?? (enemy ? 0xb62822 : spec.accent);
+  const group = new THREE.Group();
+  group.userData.bodyColor = bodyColor;
+  const visual = new THREE.Group();
+  group.add(visual);
+
+  const bodyMat = paint(bodyColor, 0.42, 0.42, { map: blueSplinterCamo() });
+  const panelMat = paint(enemy ? 0x2e3338 : 0x8fa3b5, 0.55, 0.45);
+  const darkMat = std(0x232a31, 0.75, 0.4);
+  const accentMat = paint(accent, 0.45, 0.4);
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0a1620, metalness: 0.92, roughness: 0.06, transparent: true, opacity: 0.8, envMapIntensity: 2.1, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const blackMat = std(0x040506, 0.25, 0.85);
+
+  // Fuselage
+  const L = 17.3;
+  const body = new THREE.Mesh(latheBody([[0, 0.03], [0.5, 0.16], [1.4, 0.34], [2.8, 0.55], [4.4, 0.72], [6.2, 0.86], [8.2, 0.95], [10.5, 0.98], [13.0, 0.95], [15.2, 0.84], [17.3, 0.66]], L, 26, 0.82), bodyMat);
+  visual.add(body);
+  // Blended wing-body centre section
+  const centre = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 6.2), bodyMat);
+  centre.position.set(0, -0.06, 1.1);
+  visual.add(centre);
+
+  // Nose probe, radome tip and IRST ball
+  const probe = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.25, 6), darkMat);
+  probe.rotation.x = Math.PI / 2;
+  probe.position.set(0, 0, -9.25);
+  visual.add(probe);
+  const irst = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), glassMat);
+  irst.position.set(0.3, 0.36, -5.55);
+  visual.add(irst);
+
+  // Leading-edge root extensions beside the cockpit
+  const lerxR = new THREE.Mesh(wingGeometry([[0.62, -4.7], [1.55, -0.4], [1.65, 2.4], [0.88, 2.4]], 0.2), bodyMat);
+  lerxR.position.y = 0.08;
+  visual.add(lerxR);
+  const lerxL = new THREE.Mesh(wingGeometry([[-0.62, -4.7], [-0.88, 2.4], [-1.65, 2.4], [-1.55, -0.4]], 0.2), bodyMat);
+  lerxL.position.y = 0.08;
+  visual.add(lerxL);
+
+  // Swept wings with clipped tips
+  const wingR = new THREE.Mesh(wingGeometry([[0.9, -1.6], [5.6, 2.35], [5.65, 3.55], [0.95, 3.1]], 0.15), bodyMat);
+  wingR.position.y = -0.13;
+  visual.add(wingR);
+  const wingL = new THREE.Mesh(wingGeometry([[-0.9, -1.6], [-0.95, 3.1], [-5.65, 3.55], [-5.6, 2.35]], 0.15), bodyMat);
+  wingL.position.y = -0.13;
+  visual.add(wingL);
+  for (const s of [-1, 1]) {
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 0.42), panelMat);
+    flap.position.set(s * 3.3, -0.08, 2.85);
+    flap.rotation.y = s * 0.34;
+    visual.add(flap);
+  }
+
+  // Tailplanes
+  const tailR = new THREE.Mesh(wingGeometry([[0.6, 5.9], [3.45, 7.05], [3.5, 8.05], [0.66, 8.6]], 0.1), bodyMat);
+  tailR.position.y = 0.04;
+  visual.add(tailR);
+  const tailL = new THREE.Mesh(wingGeometry([[-0.6, 5.9], [-0.66, 8.6], [-3.5, 8.05], [-3.45, 7.05]], 0.1), bodyMat);
+  tailL.position.y = 0.04;
+  visual.add(tailL);
+
+  // Twin canted vertical tails
+  const finShape: [number, number][] = [[5.5, 0], [9.3, 0], [9.4, 2.85], [8.15, 3.3], [6.75, 2.05]];
+  for (const s of [-1, 1]) {
+    const fin = new THREE.Mesh(finGeometry(finShape, 0.16), bodyMat);
+    fin.position.set(s * 1.32, 0.44, 0);
+    fin.rotation.z = -s * 0.2;
+    visual.add(fin);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.34, 1.2), accentMat);
+    tip.position.set(s * 1.9, 3.02, 8.55);
+    tip.rotation.z = -s * 0.2;
+    visual.add(tip);
+    const decal = makeDecal(enemy ? 'AGGRS' : 'FULCRUM', enemy ? '#ffd7d2' : '#eaf4fb', 2.0, 0.5);
+    decal.position.set(s * 1.72, 2.1, 8.1);
+    decal.rotation.y = s * Math.PI / 2 - s * 0.2;
+    decal.rotation.z = -s * 0.2;
+    visual.add(decal);
+  }
+
+  // Engine nacelles under the rear fuselage and twin nozzles
+  const result = {
+    id: 'mig29',
+    group,
+    visual,
+    flames: [] as THREE.Mesh[],
+    flameMaterials: [] as THREE.MeshBasicMaterial[],
+    glowMaterials: [] as THREE.MeshBasicMaterial[],
+    wingtipL: new THREE.Object3D(),
+    wingtipR: new THREE.Object3D(),
+    engineL: new THREE.Object3D(),
+    engineR: new THREE.Object3D(),
+    cockpit: new THREE.Object3D(),
+    gear: new THREE.Group(),
+  } as AircraftModel;
+  const nozzleMat = std(0x1a1410, 0.4, 0.72);
+  for (const s of [-1, 1]) {
+    const nac = new THREE.Mesh(cylinder(0.5, 0.6, 6.4, 16), panelMat);
+    nac.position.set(s * 0.76, -0.36, 4.9);
+    visual.add(nac);
+    const glow = new THREE.MeshBasicMaterial({ color: 0xff8a3c, toneMapped: false, transparent: true, opacity: 0.35 });
+    result.glowMaterials.push(glow);
+    makeNozzle(s * 0.74, -0.36, 8.7, 0.5, 7.2, { dark: nozzleMat, glow }, result);
+  }
+  result.engineL.position.set(-0.74, -0.36, 9.0);
+  result.engineR.position.set(0.74, -0.36, 9.0);
+  result.wingtipL.position.set(-5.65, 0.1, 3.1);
+  result.wingtipR.position.set(5.65, 0.1, 3.1);
+  visual.add(result.engineL, result.engineR, result.wingtipL, result.wingtipR);
+
+  // Bubble canopy
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 14), glassMat);
+  canopy.scale.set(0.48, 0.54, 1.75);
+  canopy.position.set(0, 0.72, -4.45);
+  visual.add(canopy);
+  const frame = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.045, 8, 20), darkMat);
+  frame.position.set(0, 0.72, -4.45);
+  frame.scale.set(1, 1.05, 1);
+  visual.add(frame);
+  result.cockpit.position.set(0, 0.98, -3.55);
+  visual.add(result.cockpit);
+
+  // Tail sting antenna
+  const antenna = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.5), darkMat);
+  antenna.position.set(0, 0.9, 1.4);
+  antenna.rotation.x = -0.25;
+  visual.add(antenna);
+
+  // Fuselage markings
+  const label = makeDecal(enemy ? 'AGGRESSOR' : 'FULCRUM', enemy ? '#e8d9d7' : '#0f2440', 2.4, 0.6);
+  label.position.set(0.9, 0.2, 0.6);
+  label.rotation.y = Math.PI / 2;
+  visual.add(label);
+  const label2 = makeDecal(enemy ? 'AGGRESSOR' : 'FULCRUM', enemy ? '#e8d9d7' : '#0f2440', 2.4, 0.6);
+  label2.position.set(-0.9, 0.2, 0.6);
+  label2.rotation.y = -Math.PI / 2;
+  visual.add(label2);
+
+  // Fuel tanks: one centreline, one under each wing
+  const tankMat = paint(0x7fb6d8, 0.35, 0.45);
+  const tank = (x: number, y: number, z: number, r: number, len: number) => {
+    const t = new THREE.Mesh(cylinder(r, r, len, 14), tankMat);
+    t.position.set(x, y, z);
+    visual.add(t);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(r, r * 1.7, 14), tankMat);
+    nose.rotation.x = -Math.PI / 2;
+    nose.position.set(x, y, z - len / 2 - r * 0.85);
+    visual.add(nose);
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(r, r * 1.5, 14), tankMat);
+    tail.rotation.x = Math.PI / 2;
+    tail.position.set(x, y, z + len / 2 + r * 0.75);
+    visual.add(tail);
+  };
+  tank(0, -0.98, -0.6, 0.34, 4.4);
+  for (const s of [-1, 1]) tank(s * 2.75, -0.66, 0.5, 0.32, 4.0);
+
+  // Wingtip rails and air-to-air missiles
+  const mslMat = paint(0xd8dde2, 0.5, 0.4);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 2; i++) {
+      const px = s * (1.75 + i * 1.0);
+      const pz = -0.3 + i * 0.7;
+      if (i === 0) {
+        const msl = new THREE.Mesh(cylinder(0.085, 0.085, 2.7, 8), mslMat);
+        msl.position.set(px, -0.48, pz);
+        visual.add(msl);
+        const nose = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.4, 8), mslMat);
+        nose.rotation.x = -Math.PI / 2;
+        nose.position.set(px, -0.48, pz - 1.55);
+        visual.add(nose);
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 1.0), darkMat);
+        pylon.position.set(px, -0.28, pz);
+        visual.add(pylon);
+      }
+    }
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 2.0), mslMat);
+    rail.position.set(s * 5.72, 0.06, 2.9);
+    visual.add(rail);
+    const tipMsl = new THREE.Mesh(cylinder(0.08, 0.08, 2.4, 8), mslMat);
+    tipMsl.position.set(s * 5.9, -0.16, 2.7);
+    visual.add(tipMsl);
+    const tipNose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.36, 8), mslMat);
+    tipNose.rotation.x = -Math.PI / 2;
+    tipNose.position.set(s * 5.9, -0.16, 1.32);
+    visual.add(tipNose);
+  }
+
+  addGear(result, -3.7, 2.3, 1.6, spec.gearClearance, 0.34);
+  finalize(result);
+  return result;
+}
+
 function buildDarkstar(opts: ModelOptions): AircraftModel {
   const spec = AIRCRAFT_SPECS.darkstar;
   const bodyColor = opts.livery ?? spec.color;
@@ -784,6 +1021,7 @@ function finalize(result: AircraftModel): void {
 export function createAircraftModel(id: AircraftId, opts: ModelOptions = {}): AircraftModel {
   if (id === 'fa18e' || id === 'fa18f') return buildF18(id, opts);
   if (id === 'f14') return buildF14(opts);
+  if (id === 'mig29') return buildMig29(opts);
   return buildDarkstar(opts);
 }
 

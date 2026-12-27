@@ -3,7 +3,8 @@
 // Starts the game in a headless browser, launches Free Flight at the named
 // place with afterburner held, flies for <seconds> of game time and saves a
 // JPEG frame. Places come from the one Free Flight map: carrier, canyon,
-// towers, city, mountains, ridge, valley, desert, lake, ocean.
+// canyon (with the river), towers, city, mountains, ridge, valley, desert,
+// lake, ocean.
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import path from 'node:path';

@@ -9,7 +9,7 @@ import { loadSettings, qualityParams, saveSettings, type Quality, type Settings 
 import { Effects } from './effects/effects';
 import { CrepuscularRays, type PostParams } from './effects/crepuscular';
 import { MissionRunner } from './gameplay/mission-runner';
-import { CHARACTERS, FREE_FLIGHT_MISSION, FREE_LOCATIONS, getMission, type FreeLocation, type MissionDef } from './gameplay/missions';
+import { CHARACTERS, FREE_FLIGHT_MISSION, FREE_LOCATIONS, type FreeLocation, type MissionDef } from './gameplay/missions';
 import type { CharacterId, Difficulty, MissionHost, MissionResult } from './gameplay/types';
 import type { HUD } from './ui/hud';
 import { Carrier, HANGAR_BAY } from './world/carrier';
@@ -539,9 +539,9 @@ export class Game implements MissionHost {
   // MISSION START / END
   // ==========================================================================
 
-  startMission(missionId: string, opts: { difficulty?: Difficulty; aircraft?: string; freeLocation?: FreeLocation } = {}): void {
-    const def = missionId === 'free' ? FREE_FLIGHT_MISSION : getMission(missionId);
-    if (!def) return;
+  startMission(_missionId: string, opts: { difficulty?: Difficulty; aircraft?: string; freeLocation?: FreeLocation } = {}): void {
+    // The game is free roaming only: every launch uses the single Free Flight map.
+    const def = FREE_FLIGHT_MISSION;
     this.audio.init(this.settings);
     this.audio.applySettings(this.settings);
     // Clean up a previous flight.
