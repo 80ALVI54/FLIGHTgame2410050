@@ -84,17 +84,18 @@ try {
     { timeout: 240000, polling: 100 },
   );
 
-  const info = await page.evaluate(() => {
+  const liveInfo = await page.evaluate(() => window.__MAVERICK__.debugInfo());
+  await page.evaluate(() => {
     const M = window.__MAVERICK__;
     M.debugPause?.();
     M.debugOpenOverlay?.('none');
-    return M.debugInfo();
   });
   // One frame to settle after the pause.
   await page.waitForTimeout(400);
   await page.screenshot({ path: outPath, type: 'jpeg', quality: 90 });
   console.log(`[look] ${outPath} place=${place} t=${seconds}s aircraft=${aircraft}`);
-  console.log(`[look] mach=${info.mach} speed=${info.speed} altitude=${info.altitude} agl=${info.agl} roll=${info.rollDeg}`);
+  console.log(`[look] mach=${liveInfo.mach} speed=${liveInfo.speed} altitude=${liveInfo.altitude} agl=${liveInfo.agl} roll=${liveInfo.rollDeg}`);
+  console.log(`[look] fps=${liveInfo.fps} drawCalls=${liveInfo.drawCalls} triangles=${liveInfo.triangles} terrainBlocks=${liveInfo.terrainBlocks} terrainTriangles=${liveInfo.terrainTriangles} mapTiles=${liveInfo.geographicTiles} mapTilesLoading=${liveInfo.geographicTilesLoading}`);
 } catch (e) {
   console.error('[look] failed:', e.message);
   code = 1;

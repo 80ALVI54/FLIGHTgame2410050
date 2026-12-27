@@ -46,3 +46,12 @@ Tiles (`FACADE_TILES`): `bronze`, `brick`, `stone`, `glass`, `white`, `metal`
 - Trees, lamps and cars (white front lights, red rear lights) are added.
 - All geometry is joined into a few meshes (facades, ground, details, glass,
   glow) plus instanced trees.
+
+## Geographic surroundings
+
+The city center is anchored to Chattogram, Bangladesh, in the shared
+Cox's Bazar–Chattogram corridor. The WFC street grid and its landmark towers
+remain an authored gameplay district; real OSM roads, rivers and nearby
+building footprints stream in as separate 2 km tiles around the camera.
+Those tiles are generated asynchronously, while the original city and mission
+systems stay available.
