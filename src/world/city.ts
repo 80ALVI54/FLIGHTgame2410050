@@ -3,6 +3,7 @@ import { clamp, RNG, smoothstep } from '../core/math';
 import { CITY } from './terrain';
 import { solveWFC, type WFCTile } from './wfc';
 import type { SkySystem } from './sky';
+import type { SunShade } from './sunshade';
 
 // ============================================================================
 // WAVE FUNCTION COLLAPSE CITY LAYOUT
@@ -665,8 +666,10 @@ export class City {
   readonly riverCol: number;
   readonly riverX: number;
   readonly stats: { boxes: number; trees: number; lamps: number; cars: number; bridges: number; towers: number };
+  private shade?: SunShade;
 
-  constructor(gridSize = 11) {
+  constructor(gridSize = 11, shade?: SunShade) {
+    this.shade = shade;
     this.group.name = 'procedural-city';
     this.layout = generateCityLayout(gridSize);
     const N = this.layout.N;
@@ -1101,6 +1104,7 @@ export class City {
 
     // ---- Ground mesh (roads, embankments, bridges) ------------------------
     const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04, envMapIntensity: 0.55 });
+    this.shade?.applyToStandard(groundMat);
     const groundMesh = new THREE.Mesh(ground.build(), groundMat);
     groundMesh.name = 'city-ground';
     groundMesh.receiveShadow = true;
@@ -1124,6 +1128,7 @@ export class City {
 
     // ---- Canal water ------------------------------------------------------
     const waterMat = new THREE.MeshStandardMaterial({ color: 0x1d5c6c, roughness: 0.12, metalness: 0.55, envMapIntensity: 1.2, transparent: true, opacity: 0.88 });
+    this.shade?.applyToStandard(waterMat);
     const water = new THREE.Mesh(new THREE.PlaneGeometry(22.5, zEnd - zStart), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(this.riverX, baseY + 0.28, (zStart + zEnd) / 2);
@@ -1135,6 +1140,8 @@ export class City {
     const trunkGeo = new THREE.CylinderGeometry(0.24, 0.32, 3.4, 6);
     const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2c5630, roughness: 0.92, metalness: 0 });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1d, roughness: 0.95 });
+    this.shade?.applyToStandard(foliageMat);
+    this.shade?.applyToStandard(trunkMat);
     const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, treePositions.length);
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
     const m = new THREE.Matrix4();

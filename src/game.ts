@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createAircraftModel, updateModelEffects, type AircraftModel } from './aircraft/models';
+import { createAircraftModel, setAircraftShade, updateModelEffects, type AircraftModel } from './aircraft/models';
 import { FlightModel } from './aircraft/physics';
 import { AIRCRAFT_SPECS, isAircraftId, type AircraftId } from './aircraft/specs';
 import type { AudioSystem } from './audio/audio';
@@ -7,7 +7,7 @@ import { Input, type FlightControls } from './core/input';
 import { clamp, damp, DEG, lerp } from './core/math';
 import { loadSettings, qualityParams, saveSettings, type Quality, type Settings } from './core/settings';
 import { Effects } from './effects/effects';
-import { CrepuscularRays } from './effects/crepuscular';
+import { CrepuscularRays, type PostParams } from './effects/crepuscular';
 import { MissionRunner } from './gameplay/mission-runner';
 import { CHARACTERS, FREE_FLIGHT_MISSION, FREE_LOCATIONS, getMission, type FreeLocation, type MissionDef } from './gameplay/missions';
 import type { CharacterId, Difficulty, MissionHost, MissionResult } from './gameplay/types';
@@ -15,6 +15,8 @@ import type { HUD } from './ui/hud';
 import { Carrier, HANGAR_BAY } from './world/carrier';
 import { City } from './world/city';
 import { ENV_PRESETS, SkySystem } from './world/sky';
+import { duskAt } from './world/atmosphere';
+import { SunShade } from './world/sunshade';
 import { buildErosion, createOcean, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
 
 export interface GameCallbacks {
@@ -55,6 +57,7 @@ export class Game implements MissionHost {
   readonly carrier: Carrier;
   readonly effects: Effects;
   readonly crepuscular: CrepuscularRays;
+  readonly shade = new SunShade();
   readonly audio: AudioSystem;
   readonly hud: HUD;
   readonly input: Input;
@@ -149,7 +152,8 @@ export class Game implements MissionHost {
     this.applyRenderScale();
     this.renderer.shadowMap.enabled = qp.shadow > 0;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // Tone mapping and exposure happen at the end of the atmosphere pass.
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.setClearColor(0x060a10, 1);
 
@@ -158,10 +162,11 @@ export class Game implements MissionHost {
 
     this.sky = new SkySystem(this.scene, this.renderer, this.quality);
     this.ocean = createOcean(this.scene);
+    setAircraftShade(this.shade);
     this.carrier = new Carrier();
     this.scene.add(this.carrier.group);
     this.effects = new Effects(this.scene, this.sky, this.renderer);
-    this.crepuscular = new CrepuscularRays(this.scene, this.camera, this.renderer);
+    this.crepuscular = new CrepuscularRays();
 
     this.actionPrompt = document.getElementById('action-prompt') as HTMLDivElement;
     this.toastEl = document.getElementById('toast') as HTMLDivElement;
@@ -201,7 +206,7 @@ export class Game implements MissionHost {
     this.terrain = new Terrain(this.scene, this.quality, this.erosion);
     progress('GENERATING STREETS & TOWERS · WAVE FUNCTION COLLAPSE', 64);
     await nextFrame();
-    this.city = new City(qp.cityGrid);
+    this.city = new City(qp.cityGrid, this.shade);
     this.scene.add(this.city.group);
     progress('DRAWING INTERIOR ROOMS & LIGHTING THE DECK', 82);
     await nextFrame();
@@ -211,9 +216,20 @@ export class Game implements MissionHost {
     await nextFrame();
   }
 
+  private bindShade(uniforms: Record<string, THREE.IUniform>): void {
+    if (!uniforms) return;
+    if (uniforms.uShadeTex) uniforms.uShadeTex = this.shade.uniforms.uShadeTex;
+    if (uniforms.uShadeRect) uniforms.uShadeRect = this.shade.uniforms.uShadeRect;
+    if (uniforms.uShadeStrength) uniforms.uShadeStrength = this.shade.uniforms.uShadeStrength;
+  }
+
   private applyEnvShaders(): void {
-    if (this.terrain) this.sky.applyTo(this.terrain.material.uniforms);
+    if (this.terrain) {
+      this.sky.applyTo(this.terrain.material.uniforms);
+      this.bindShade(this.terrain.material.uniforms);
+    }
     this.sky.applyTo(this.ocean.material.uniforms);
+    this.bindShade(this.ocean.material.uniforms);
     if (this.city) this.city.syncSky(this.sky);
     if (this.previewScene) this.previewScene.environment = this.scene.environment;
   }
@@ -222,6 +238,45 @@ export class Game implements MissionHost {
     const preset = ENV_PRESETS[key] ?? ENV_PRESETS.training;
     this.sky.setEnvironment(preset);
     this.applyEnvShaders();
+    this.shade.setStrength(this.sky.shade);
+    const c = this.state === 'menu' ? this.attractPos : this.player ? this.player.position : this.camera.position;
+    this.shade.markDirty(c.x, c.z, this.sky.sunDir);
+    this.shade.completeNow();
+  }
+
+  /** Atmosphere parameters for the post pass (sky, fog, shade, exposure). */
+  private postParams(camera: THREE.Camera): PostParams {
+    return {
+      sunDir: this.sky.sunDir,
+      sunColor: this.sky.colors.sun,
+      skyLut: this.sky.atmo.texture,
+      shadeTex: this.shade.texture,
+      shadeRect: this.shade.uniforms.uShadeRect.value,
+      shadeStrength: this.shade.uniforms.uShadeStrength.value,
+      exposure: this.sky.exposure,
+      mist: this.sky.mist,
+      dusk: this.sky.dusk,
+      duskSky: this.sky.dusk * duskAt(camera.position.x, camera.position.z),
+      rayStrength: this.sky.rayStrength,
+      aerial: 1,
+    };
+  }
+
+  /** Render the world through the atmosphere pass (aerial perspective, beams, exposure). */
+  private renderScene(): void {
+    this.crepuscular.render(this.scene, this.camera, this.postParams(this.camera), this.renderer);
+  }
+
+  /** Hangar viewer: same filmic finishing, no fog and no sun beams. */
+  private renderHangarPreview(): void {
+    const p = this.postParams(this.previewCamera);
+    p.aerial = 0;
+    p.mist = 0;
+    p.rayStrength = 0;
+    p.dusk = 0;
+    p.duskSky = 0;
+    p.exposure = 1.0;
+    this.crepuscular.render(this.previewScene, this.previewCamera, p, this.renderer);
   }
 
   // ==========================================================================
@@ -423,7 +478,7 @@ export class Game implements MissionHost {
     this.previewCamera.fov = 34;
     this.previewCamera.updateProjectionMatrix();
     this.previewScene.environment = this.scene.environment;
-    this.renderer.render(this.previewScene, this.previewCamera);
+    this.renderHangarPreview();
   }
 
   private updateAttract(dt: number): void {
@@ -472,6 +527,9 @@ export class Game implements MissionHost {
     this.sky.update(dt, this.camera, pos);
     this.sky.applyTo(this.terrain.material.uniforms);
     this.sky.applyTo(this.ocean.material.uniforms);
+    this.shade.setStrength(this.sky.shade);
+    this.shade.markDirty(pos.x, pos.z, this.sky.sunDir);
+    this.shade.update();
     this.carrier.update(dt, t);
     const camGround = terrainHeight(this.camera.position.x, this.camera.position.z);
     this.terrain.update(this.camera.position.x, this.camera.position.z, qualityParams(this.quality).budget, Math.max(0, this.camera.position.y - camGround));
@@ -568,6 +626,8 @@ export class Game implements MissionHost {
       this.setActionPrompt(null);
       this.resetCameraForPlayer();
       this.terrain.prime(this.player.position.x, this.player.position.z);
+      this.shade.markDirty(this.player.position.x, this.player.position.z, this.sky.sunDir);
+      this.shade.completeNow();
     }
     this.callbacks.onMissionStart?.();
   }
@@ -583,6 +643,8 @@ export class Game implements MissionHost {
     this.hud.setWalk(true, 'Walk through the hangar bay toward the open deck. Your Rhino waits on Cat One.', 'Follow the yellow line. Hold <kbd>SHIFT</kbd> to jog. Drag or click to look around.');
     this.setActionPrompt(null);
     this.terrain.prime(this.carrier.position.x, this.carrier.position.z);
+    this.shade.markDirty(this.carrier.position.x, this.carrier.position.z, this.sky.sunDir);
+    this.shade.completeNow();
     this.placePlayerModelOnDeck();
     this.updateWalkCamera(0);
   }
@@ -808,13 +870,13 @@ export class Game implements MissionHost {
           this.updatePreview(rawDt);
         } else {
           this.updateAttract(rawDt);
-          this.renderer.render(this.scene, this.camera);
+          this.renderScene();
         }
         break;
       case 'paused':
       case 'complete':
       case 'failed':
-        this.renderer.render(this.scene, this.camera);
+        this.renderScene();
         break;
       case 'playing':
         this.updatePlaying(rawDt);
@@ -843,7 +905,7 @@ export class Game implements MissionHost {
       this.updateVisualWorld(rawDt, this.camera.position, this.carrier.position, 0);
       this.audio.update(rawDt, { active: false, engineOn: false, rpm: 0, throttle: 0, ab: 0, speed: 0, stalled: false, onGround: true, damage: 0 });
       this.input.clearPressed();
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
       return;
     }
 
@@ -869,7 +931,7 @@ export class Game implements MissionHost {
         });
         this.updateActionPrompt();
         this.input.clearPressed();
-        this.renderer.render(this.scene, this.camera);
+        this.renderScene();
         return;
       }
       // Just released from the catapult: continue into the flight update this frame.
@@ -973,7 +1035,7 @@ export class Game implements MissionHost {
     }
     if (this.state !== 'playing') {
       this.input.clearPressed();
-      this.renderer.render(this.scene, this.camera);
+      this.renderScene();
       return;
     }
 
@@ -1006,7 +1068,7 @@ export class Game implements MissionHost {
     });
     this.updateActionPrompt();
     this.input.clearPressed();
-    this.renderer.render(this.scene, this.camera);
+    this.renderScene();
   }
 
   private humidity(): number {
@@ -1037,6 +1099,9 @@ export class Game implements MissionHost {
     const camGround = terrainHeight(cameraFocus.x, cameraFocus.z);
     const agl = Math.max(aglEstimate, cameraFocus.y - camGround);
     this.terrain.update(cameraFocus.x, cameraFocus.z, budget, agl);
+    this.shade.setStrength(this.sky.shade);
+    this.shade.markDirty(lightFocus.x, lightFocus.z, this.sky.sunDir);
+    this.shade.update();
     this.carrier.update(dt, this.time);
     // Distance culling: the city and the carrier are big static groups. Do not
     // build draw calls for them when the camera is far away.
@@ -1696,7 +1761,7 @@ export class Game implements MissionHost {
     if (this.terrain) this.terrain.dispose();
     this.terrain = new Terrain(this.scene, q, this.erosion);
     if (this.city) this.city.dispose();
-    this.city = new City(qp.cityGrid);
+    this.city = new City(qp.cityGrid, this.shade);
     this.scene.add(this.city.group);
     this.applyEnvShaders();
     const focus = this.state === 'menu' && this.menuMode === 'attract' ? this.attractPos : this.player ? this.player.position : this.camera.position;
@@ -1715,6 +1780,8 @@ export class Game implements MissionHost {
     this.player.velocity.set(0, 0, -speed).applyQuaternion(this.player.quaternion);
     this.player.onDeck = false;
     this.snapCamera = true;
+    this.shade.markDirty(pos.x, pos.z, this.sky.sunDir);
+    this.shade.completeNow();
   }
 
   debugInfo(): Record<string, unknown> {

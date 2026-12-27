@@ -17,10 +17,18 @@ export interface AircraftModel {
   visual: THREE.Group;
 }
 
+import type { SunShade } from '../world/sunshade';
+
 export interface ModelOptions {
   livery?: number;
   accent?: number;
   enemy?: boolean;
+}
+
+// Mountain shade for every aircraft surface (set once by the game shell).
+let activeShade: SunShade | null = null;
+export function setAircraftShade(shade: SunShade): void {
+  activeShade = shade;
 }
 
 function std(color: number, metalness = 0.6, roughness = 0.38, extra: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial {
@@ -122,16 +130,23 @@ function paintDetailMaps(): { map: THREE.CanvasTexture; rough: THREE.CanvasTextu
  *  Reads vertex attributes from geometry.userData.vertexAttrs (set in latheBody/wingGeometry)
  *  and modulates the material's metalness based on crevice shade and edge wear.
  *  Meant to be called right after the mesh is created with the material. */
+const modulatedMaterials = new WeakSet<THREE.MeshStandardMaterial>();
 function applyVertexModulation(mat: THREE.MeshStandardMaterial, mesh: THREE.Mesh): void {
-  const attrs = (mesh.geometry as any)?.userData?.vertexAttrs;
-  if (!attrs || attrs.length === 0) return;
-  // Use the first vertex as representative
-  const a = attrs[0].value; // Vector3(x=panelIdx, y=crease, z=wear)
-  const wear = Math.max(0, Math.min(1, a.z));
-  const crevice = Math.max(0, Math.min(1, a.y));
-  // Reduce metalness slightly where there's high wear or high crevice shade
-  const metalnessAdj = Math.max(0.1, mat.metalness - wear * 0.15 - crevice * 0.1);
-  mat.metalness = metalnessAdj;
+  if (modulatedMaterials.has(mat)) return;
+  const attr = mesh.geometry.getAttribute('aMaterialAttrs') as THREE.BufferAttribute | undefined;
+  if (!attr || attr.count === 0) return;
+  let wear = 0;
+  let crevice = 0;
+  for (let i = 0; i < attr.count; i++) {
+    crevice += attr.getY(i);
+    wear += attr.getZ(i);
+  }
+  wear = Math.max(0, Math.min(1, wear / attr.count));
+  crevice = Math.max(0, Math.min(1, crevice / attr.count));
+  // Reduce metalness slightly on worn, shaded average surfaces. Each material is
+  // shared between meshes, so apply the adjustment once per material.
+  mat.metalness = Math.max(0.1, mat.metalness - wear * 0.15 - crevice * 0.1);
+  modulatedMaterials.add(mat);
 }
 
 /** Painted airframe surface: metallic paint with the shared panel-line / wear detail maps. */
@@ -164,10 +179,6 @@ function wingGeometry(points: [number, number][], thickness: number): THREE.Buff
     pa.setXYZ(i, panelIdx, crevice, wear);
   }
   geo.setAttribute('aMaterialAttrs', pa);
-  (geo.userData as any).vertexAttrs = new Array(geo.attributes.position.count);
-  for (let i = 0; i < geo.attributes.position.count; i++) {
-    (geo.userData.vertexAttrs as any)[i] = { value: new THREE.Vector3(pa.getX(i), pa.getY(i), pa.getZ(i)) };
-  }
   return geo;
 }
 
@@ -208,11 +219,6 @@ function latheBody(profile: [number, number][], length: number, radial = 22, ySc
     pa.setXYZ(i, ring / radial, crevice, wear);
   }
   geo.setAttribute('aMaterialAttrs', pa);
-  // Store per-vertex data in geometry userData for later modulation.
-  (geo.userData as any).vertexAttrs = new Array(uv.count);
-  for (let i = 0; i < uv.count; i++) {
-    (geo.userData.vertexAttrs as any)[i] = { value: new THREE.Vector3(pa.getX(i), pa.getY(i), pa.getZ(i)) };
-  }
   return geo;
 }
 
@@ -762,11 +768,14 @@ function finalize(result: AircraftModel): void {
     if ((o as THREE.Mesh).isMesh) {
       const mesh = o as THREE.Mesh;
       // Apply per-vertex material attribute modulation (panel wear, crevice shade)
-      if (mesh.material instanceof THREE.MeshStandardMaterial) {
+      if (mesh.material instanceof THREE.MeshStandardMaterial && !result.flameMaterials.includes(mesh.material as unknown as THREE.MeshBasicMaterial)) {
         applyVertexModulation(mesh.material, mesh);
+        activeShade?.applyToStandard(mesh.material);
       }
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      if (mesh.material !== result.flameMaterials[0] && !result.flameMaterials.includes(mesh.material as THREE.MeshBasicMaterial)) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
     }
   });
   result.flames.forEach((f) => (f.visible = false));
