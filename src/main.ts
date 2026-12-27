@@ -165,7 +165,7 @@ function selectAircraft(id: AircraftId): void {
 
 function qualityNote(q: Quality): string {
   const p = qualityParams(q);
-  return `${q.toUpperCase()} · ${p.shadow ? `${p.shadow} PX SHADOWS` : 'NO SHADOWS'} · ${p.levels} CLIPMAP LEVELS · ${p.clouds} CLOUD PUFFS · ${p.cityGrid}×${p.cityGrid} CITY GRID · RENDER SCALE ${p.pixelRatio.toFixed(2)}×`;
+  return `${q.toUpperCase()} · ${p.shadow ? `${p.shadow} PX SHADOWS` : 'NO SHADOWS'} · ${p.levels} CLIPMAP LEVELS · HIGH CIRRUS STREAKS · ${p.cityGrid}×${p.cityGrid} CITY GRID · RENDER SCALE ${p.pixelRatio.toFixed(2)}×`;
 }
 
 function syncSettingsUI(): void {

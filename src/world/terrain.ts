@@ -125,10 +125,14 @@ export function baseHeightRaw(x: number, z: number): number {
   const wx = x + (fbm(x * 0.00016 + 2.3, z * 0.00016 - 1.1, 2, 19) - 0.5) * 3200;
   const wz = z + (fbm(x * 0.00016 - 4.1, z * 0.00016 + 3.7, 2, 29) - 0.5) * 3200;
   const ranges = ridged(wx * 0.00021, wz * 0.00021, 5, 11) * 0.7 + ridged(wx * 0.00055 + 3.7, wz * 0.00055 - 1.2, 4, 37) * 0.3;
+  const massif = fbm(wx * 0.00011 - 6.2, wz * 0.00011 + 2.8, 3, 113);
+  const peakSharpness = lerp(0.82, 1.72, massif);
+  const variedRelief = Math.pow(ranges, peakSharpness);
   const foothills = fbm(x * 0.0011, z * 0.0011, 4, 71);
   const detail = fbm(x * 0.006, z * 0.006, 2, 91);
   const inland = smoothstep(-16000, 9000, x);
-  const elev = 70 + Math.pow(ranges, 1.28) * 2350 + foothills * 230 + detail * 24 + inland * 150;
+  const broadRelief = (fbm(wx * 0.000075 + 4.4, wz * 0.000075 - 2.7, 3, 157) - 0.5) * 180;
+  const elev = 70 + variedRelief * 2350 + broadRelief + foothills * 230 + detail * 24 + inland * 150;
   return -98 + (elev + 98) * coast;
 }
 

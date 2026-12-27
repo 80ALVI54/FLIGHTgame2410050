@@ -2,8 +2,13 @@
 
 The city is generated in three WFC passes with a fixed seed, so the result is
 the same every run. Each pass uses the generic solver in `src/world/wfc.ts`.
+It is part of the same continuous terrain used by campaign, training, and free
+flight; locations are launch points, not separate map copies.
 
-## Pass 1 — Streets (17 m grid)
+## Pass 1 — Streets (46 m world grid)
+
+`CITY.tile` is 46 m. The city grid scales with quality: Low 31×31, Medium
+41×41, High 47×47, Ultra 53×53, and Cinematic 59×59 (about 1.4–2.7 km across).
 
 Tiles (`WFC_TILES`, derived from `TILES` in `src/world/city.ts`):
 
@@ -17,11 +22,12 @@ roads; buildings and parks sit next to buildings and parks. The central column
 is pinned as the avenue (straight vertical, cross every 5–7 rows). Boundary
 cells cannot have open sockets pointing outward.
 
-## Pass 2 — Building massing (17 m wide / 19 m high blocks)
+## Pass 2 — Building massing (46 m cells)
 
 Tiles (`MASSING_TILES`): `empty`, `low`, `mid`, `tall`, `tower`, `stepped`.
 All sockets are 0 (closed), so any profile may sit next to any other. Weights
-bias the centre toward `tower`/`stepped`/`tall` and the edges toward `low`.
+bias the centre toward `tower`/`stepped`/`tall` and the edges toward `low`;
+generated buildings occupy varied sub-cell footprints.
 
 ## Pass 3 — Facade type
 
@@ -30,9 +36,9 @@ Tiles (`FACADE_TILES`): `bronze`, `brick`, `stone`, `glass`, `white`, `metal`
 
 ## Geometry rules
 
-- Fronts sit 51 m (3 cells) from the avenue centre, 90–230 m tall.
-- Towers behind may reach 340 m.
-- Glass bridges over the avenue stay above 185 m; only tall fronts hold them.
+- Office buildings range from about 110 m to 340 m near the city centre;
+  residential blocks and industrial sheds step down toward the edge.
+- Glass skybridges connect selected tall buildings above the surrounding roofs.
 - The two round towers keep their place and 13.5 m gap, with glass floors and
   one glowing bridge at 205 m.
 - The quay between the towers and the sea is paved.

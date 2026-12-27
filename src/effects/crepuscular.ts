@@ -187,8 +187,8 @@ const COMP_FRAG = /* glsl */ `
     // The city dusk gets about twice the valley exposure.
     float expo = uExposure * mix(1.0, 2.0, clamp(duskW, 0.0, 1.0));
     col = max(col, 0.0) * expo;
-    // Soft shoulder: approaches 1 but never clips to white.
-    col = 1.0 - exp(-col);
+    // Reinhard shoulder compresses highlights without hard clipping.
+    col = col / (1.0 + col);
 
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>

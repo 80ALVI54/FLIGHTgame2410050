@@ -199,7 +199,7 @@ export const FREE_SPOTS: FreeLocation[] = [
     env: 'world',
     x: 8500,
     z: 14300,
-    altAGL: 310,
+    altAGL: 120,
     heading: 0,
     airspeed: 150,
   },
