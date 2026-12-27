@@ -118,6 +118,22 @@ function paintDetailMaps(): { map: THREE.CanvasTexture; rough: THREE.CanvasTextu
   return paintDetail;
 }
 
+/** Apply per-vertex material attribute modulation to an existing mesh.
+ *  Reads vertex attributes from geometry.userData.vertexAttrs (set in latheBody/wingGeometry)
+ *  and modulates the material's metalness based on crevice shade and edge wear.
+ *  Meant to be called right after the mesh is created with the material. */
+function applyVertexModulation(mat: THREE.MeshStandardMaterial, mesh: THREE.Mesh): void {
+  const attrs = (mesh.geometry as any)?.userData?.vertexAttrs;
+  if (!attrs || attrs.length === 0) return;
+  // Use the first vertex as representative
+  const a = attrs[0].value; // Vector3(x=panelIdx, y=crease, z=wear)
+  const wear = Math.max(0, Math.min(1, a.z));
+  const crevice = Math.max(0, Math.min(1, a.y));
+  // Reduce metalness slightly where there's high wear or high crevice shade
+  const metalnessAdj = Math.max(0.1, mat.metalness - wear * 0.15 - crevice * 0.1);
+  mat.metalness = metalnessAdj;
+}
+
 /** Painted airframe surface: metallic paint with the shared panel-line / wear detail maps. */
 function paint(color: number, metalness = 0.6, roughness = 0.38, extra: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial {
   const d = paintDetailMaps();
@@ -132,6 +148,26 @@ function wingGeometry(points: [number, number][], thickness: number): THREE.Buff
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.22, bevelSize: thickness * 0.3, bevelSegments: 1, steps: 1, curveSegments: 1 });
   geo.rotateX(Math.PI / 2);
+  // Add per-vertex material attributes: panel index, crevice shade, edge wear.
+  // Panel index goes from 0 at root to 1 at tip; crevice shade increases toward trailing edge;
+  // edge wear increases toward tip.
+  const pa = new THREE.BufferAttribute(new Float32Array(3 * geo.attributes.position.count), false);
+  for (let i = 0; i < geo.attributes.position.count; i++) {
+    const x = geo.attributes.position.getX(i);
+    const z = geo.attributes.position.getZ(i);
+    // panel index: 0 at root, 1 at tip (based on x position)
+    const panelIdx = Math.min(1, Math.abs(x) / (thickness * 0.5 + 0.1));
+    // crevice shade: stronger where |z| is larger (more "bent" / edge-on)
+    const crevice = 0.3 + 0.4 * Math.abs(z) / (thickness * 0.5 + 0.2);
+    // edge wear: increases toward tip
+    const wear = Math.min(1, (Math.abs(x) + 0.1) / (thickness * 2 + 0.2));
+    pa.setXYZ(i, panelIdx, crevice, wear);
+  }
+  geo.setAttribute('aMaterialAttrs', pa);
+  (geo.userData as any).vertexAttrs = new Array(geo.attributes.position.count);
+  for (let i = 0; i < geo.attributes.position.count; i++) {
+    (geo.userData.vertexAttrs as any)[i] = { value: new THREE.Vector3(pa.getX(i), pa.getY(i), pa.getZ(i)) };
+  }
   return geo;
 }
 
@@ -157,6 +193,26 @@ function latheBody(profile: [number, number][], length: number, radial = 22, ySc
   // seams and rivets have the same size on the fuselage as on the wings.
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6, uv.getY(i) * Math.max(1, Math.round(length)));
+
+  // Add per-vertex material attributes: panel index, crevice shade, edge wear.
+  // Panel index varies around the ring (0 at front, 1 at rear), crevice shade
+  // increases toward the trailing edge (higher V), and edge wear increases toward tips.
+  const pa = new THREE.BufferAttribute(new Float32Array(3 * uv.count), false);
+  for (let i = 0; i < uv.count; i++) {
+    const ring = Math.floor(i / radial) % radial;
+    const v = uv.getY(i);
+    const crevice = (v > 0.5 ? 0.5 + v * 0.5 : 0.25) * 0.8; // darker toward trailing edge
+    // Use angular position for wear – outer rings get more wear
+    const ringIdx = i % radial;
+    const wear = (ringIdx / radial) * 0.5;
+    pa.setXYZ(i, ring / radial, crevice, wear);
+  }
+  geo.setAttribute('aMaterialAttrs', pa);
+  // Store per-vertex data in geometry userData for later modulation.
+  (geo.userData as any).vertexAttrs = new Array(uv.count);
+  for (let i = 0; i < uv.count; i++) {
+    (geo.userData.vertexAttrs as any)[i] = { value: new THREE.Vector3(pa.getX(i), pa.getY(i), pa.getZ(i)) };
+  }
   return geo;
 }
 
@@ -705,10 +761,12 @@ function finalize(result: AircraftModel): void {
   result.group.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
       const mesh = o as THREE.Mesh;
-      if (mesh.material !== result.flameMaterials[0] && !result.flameMaterials.includes(mesh.material as THREE.MeshBasicMaterial)) {
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+      // Apply per-vertex material attribute modulation (panel wear, crevice shade)
+      if (mesh.material instanceof THREE.MeshStandardMaterial) {
+        applyVertexModulation(mesh.material, mesh);
       }
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
     }
   });
   result.flames.forEach((f) => (f.visible = false));
