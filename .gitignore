@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.jpg
+*.zip
+screenshots/
+.DS_Store

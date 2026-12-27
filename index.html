@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#05080d" />
+    <title>TOP GUN: MAVERICK — Cinematic Combat Flight Simulator</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- ===================== FLIGHT HUD ===================== -->
+      <div id="hud" class="hidden" aria-hidden="true">
+        <div id="cockpit-overlay"></div>
+        <div id="speed-vignette"></div>
+        <div id="cloud-whiteout"></div>
+        <div id="hud-top-left" class="hud-panel">
+          <div class="hud-mission" id="hud-mission">MISSION</div>
+          <div class="hud-objectives" id="hud-objectives"></div>
+          <div class="hud-score" id="hud-score">SCORE 000000</div>
+        </div>
+        <div id="hud-top-center">
+          <canvas id="compass-canvas" width="520" height="44"></canvas>
+          <div id="heading-readout">HDG 000</div>
+        </div>
+        <div id="hud-top-right" class="hud-panel">
+          <div class="hud-stat-line"><span>WPN</span><b id="hud-weapon">MSL 6</b></div>
+          <div class="hud-stat-line"><span>FUEL</span><b id="hud-fuel">100%</b></div>
+          <div class="hud-stat-line"><span>HULL</span><b id="hud-hull">100%</b></div>
+          <div class="hud-stat-line"><span>AIRCRAFT</span><b id="hud-aircraft">F/A-18E</b></div>
+          <div class="hud-status" id="hud-status"></div>
+        </div>
+
+        <div id="hud-reticle">
+          <svg viewBox="0 0 200 200" width="200" height="200" aria-hidden="true">
+            <circle cx="100" cy="100" r="30" fill="none" stroke="currentColor" stroke-width="1" opacity=".55" />
+            <path d="M100 56 V78 M100 122 V144 M56 100 H78 M122 100 H144" stroke="currentColor" stroke-width="1.5" fill="none" opacity=".85" />
+            <circle cx="100" cy="100" r="2" fill="currentColor" />
+            <path id="reticle-bank" d="M100 8 A92 92 0 0 1 180 34" fill="none" stroke="currentColor" stroke-width="1" opacity=".45" />
+          </svg>
+        </div>
+
+        <div id="hud-left">
+          <div class="tape-block">
+            <div class="tape-label">SPEED <small>KIAS</small></div>
+            <div class="tape-value" id="hud-speed">000</div>
+            <div class="tape-sub" id="hud-mach">M 0.00</div>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">THR</span>
+            <div class="bar"><div class="bar-fill" id="bar-throttle"></div><div class="bar-ab" id="bar-ab"></div></div>
+            <span class="bar-num" id="hud-throttle">0%</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">G</span>
+            <div class="g-meter"><div class="g-dot" id="g-dot"></div></div>
+            <span class="bar-num" id="hud-g">1.0 G</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">AOA</span>
+            <div class="bar"><div class="bar-fill aoa" id="bar-aoa"></div></div>
+            <span class="bar-num" id="hud-aoa">0.0°</span>
+          </div>
+        </div>
+
+        <div id="hud-right">
+          <div class="tape-block right">
+            <div class="tape-label">ALTITUDE <small>FT</small></div>
+            <div class="tape-value" id="hud-alt">00000</div>
+            <div class="tape-sub" id="hud-agl">AGL 0 FT</div>
+          </div>
+          <div class="tape-block right compact">
+            <div class="tape-label">VERT SPEED <small>FPM</small></div>
+            <div class="tape-sub big" id="hud-vs">0</div>
+          </div>
+          <div class="tape-block right compact">
+            <div class="tape-label">ENGINE</div>
+            <div class="tape-sub" id="hud-engine">MIL 100% · RPM 100%</div>
+            <div class="bar slim"><div class="bar-fill rpm" id="bar-rpm"></div></div>
+          </div>
+        </div>
+
+        <div id="hud-radar">
+          <div class="radar-title">TACTICAL RADAR <span id="radar-range">5 KM</span></div>
+          <canvas id="radar-canvas" width="190" height="190"></canvas>
+        </div>
+
+        <div id="gap-meter" class="hidden">
+          <div class="gap-title">TIGHT GAP</div>
+          <div class="gap-row"><span>LEFT</span><b id="gap-left">--</b><span>RIGHT</span><b id="gap-right">--</b></div>
+          <div class="gap-hint" id="gap-hint">CENTER THE AIRCRAFT</div>
+        </div>
+
+        <div id="target-layer"></div>
+
+        <div id="lock-box" class="hidden">
+          <div class="lock-diamond"></div>
+          <div class="lock-text" id="lock-text">SEARCHING</div>
+        </div>
+
+        <div id="hud-warnings"></div>
+        <div id="radio-panel">
+          <div class="radio-speaker" id="radio-speaker">MAVERICK</div>
+          <div class="radio-text" id="radio-text"></div>
+        </div>
+        <div id="hud-help">V CAMERA · T SLOW-MO · G GEAR · H HOOK · F FLARES · ENTER FIRE · P PAUSE</div>
+      </div>
+
+      <!-- ===================== WALK / CARRIER HUD ===================== -->
+      <div id="walk-hud" class="hidden">
+        <div id="walk-top">
+          <div class="walk-title">USS THEODORE ROOSEVELT · HANGAR BAY</div>
+          <div class="walk-sub" id="walk-objective">Walk through the hangar and board your aircraft.</div>
+        </div>
+        <div id="walk-prompt"></div>
+        <div id="walk-reticle"></div>
+        <div id="walk-help">WASD MOVE · Q/E OR MOUSE TURN · SHIFT RUN</div>
+      </div>
+
+      <div id="action-prompt" class="hidden"></div>
+
+      <div id="fade"></div>
+
+      <!-- ===================== MAIN MENU ===================== -->
+      <section id="screen-main" class="screen active dark-left">
+        <div class="top-strip"><span>FAN-MADE CINEMATIC FLIGHT EXPERIENCE</span><span class="top-strip-right">V1.0 · THREE.JS / WEBGL2</span></div>
+        <div class="main-hero">
+          <div class="eyebrow">THE NEED FOR SPEED IS ABOUT TO MEET THE NEED TO SURVIVE</div>
+          <h1 class="title"><span>TOP GUN</span><em>MAVERICK</em></h1>
+          <p class="tagline">The sky is not the limit. It is the runway.</p>
+          <nav class="menu-list" aria-label="Main menu">
+            <button class="menu-btn primary" data-goto="campaign"><span class="num">01</span><span>START CAMPAIGN</span><i>→</i></button>
+            <button class="menu-btn" data-goto="freeflight"><span class="num">02</span><span>FREE FLIGHT</span><i>→</i></button>
+            <button class="menu-btn" data-goto="training"><span class="num">03</span><span>TRAINING</span><i>→</i></button>
+            <button class="menu-btn" data-goto="dogfight"><span class="num">04</span><span>DOGFIGHT</span><i>→</i></button>
+            <button class="menu-btn" data-goto="aircraft"><span class="num">05</span><span>AIRCRAFT SELECTION</span><i>→</i></button>
+            <button class="menu-btn" data-goto="settings"><span class="num">06</span><span>SETTINGS</span><i>→</i></button>
+          </nav>
+          <div class="main-foot">
+            <span><b>6</b> CAMPAIGN MISSIONS</span>
+            <span><b>4</b> FLYABLE AIRCRAFT</span>
+            <span><b>∞</b> PROCEDURAL WORLD</span>
+          </div>
+        </div>
+        <div class="menu-corner">97,000 KM² OF PROCEDURAL MOUNTAINS · CITIES · OCEAN</div>
+      </section>
+
+      <!-- ===================== CAMPAIGN ===================== -->
+      <section id="screen-campaign" class="screen dark-left">
+        <div class="screen-head">
+          <button class="back-btn" data-goto="main">← MAIN MENU</button>
+          <div class="kicker">CAMPAIGN</div>
+          <h2>THE MISSION BOARD</h2>
+          <p>Six flights. One pilot. From the deck of a carrier to a hypersonic edge of the envelope.</p>
+        </div>
+        <div id="campaign-grid" class="card-grid"></div>
+      </section>
+
+      <!-- ===================== BRIEFING ===================== -->
+      <section id="screen-briefing" class="screen dark-left wide-left">
+        <div class="screen-head briefing-head">
+          <button class="back-btn" data-goto="campaign">← MISSION BOARD</button>
+          <div class="kicker" id="brief-kicker">MISSION 01</div>
+          <h2 id="brief-title">THE CARRIER</h2>
+          <p id="brief-tagline">Cold metal. Hot engines. One way off the boat.</p>
+        </div>
+        <div class="briefing-layout">
+          <div class="brief-main">
+            <div class="brief-meta" id="brief-meta"></div>
+            <div class="brief-dialogue" id="brief-dialogue"></div>
+          </div>
+          <aside class="brief-side">
+            <h3>OBJECTIVES</h3>
+            <ol id="brief-objectives"></ol>
+            <h3>DIFFICULTY</h3>
+            <div class="segmented" id="difficulty-seg">
+              <button data-difficulty="recruit">RECRUIT</button>
+              <button data-difficulty="veteran" class="active">VETERAN</button>
+              <button data-difficulty="ace">ACE</button>
+            </div>
+            <p class="difficulty-note" id="difficulty-note">Standard flight envelope. Wingmen are reliable.</p>
+            <button class="launch-btn" id="brief-launch"><span>LAUNCH MISSION</span><i>→</i></button>
+            <div class="best-score" id="brief-best"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===================== FREE FLIGHT ===================== -->
+      <section id="screen-freeflight" class="screen dark-left">
+        <div class="screen-head">
+          <button class="back-btn" data-goto="main">← MAIN MENU</button>
+          <div class="kicker">FREE FLIGHT</div>
+          <h2>CHOOSE YOUR SKY</h2>
+          <p>No objectives. No script. Pick a start point and fly.</p>
+        </div>
+        <div id="freeflight-grid" class="card-grid three"></div>
+        <div class="freeflight-foot">
+          <div class="selected-aircraft" id="freeflight-aircraft"></div>
+          <button class="launch-btn" id="freeflight-launch"><span>TAKE OFF</span><i>→</i></button>
+        </div>
+      </section>
+
+      <!-- ===================== TRAINING ===================== -->
+      <section id="screen-training" class="screen dark-left">
+        <div class="screen-head">
+          <button class="back-btn" data-goto="main">← MAIN MENU</button>
+          <div class="kicker">TRAINING WING</div>
+          <h2>EARN YOUR WINGS</h2>
+          <p>Practice the three things that decide whether you come home.</p>
+        </div>
+        <div id="training-grid" class="card-grid three"></div>
+        <div class="selected-aircraft" id="training-aircraft"></div>
+      </section>
+
+      <!-- ===================== AIRCRAFT SELECTION ===================== -->
+      <section id="screen-aircraft" class="screen transparent-left">
+        <div class="aircraft-panel">
+          <button class="back-btn" data-goto="main">← MAIN MENU</button>
+          <div class="kicker">AIRFRAME SELECTION</div>
+          <h2>CHOOSE YOUR MACHINE</h2>
+          <p class="panel-note">Drag to rotate the aircraft. This selection applies to Free Flight, Training and Dogfight.</p>
+          <div id="aircraft-list" class="aircraft-list"></div>
+          <div id="aircraft-stats" class="aircraft-stats"></div>
+          <button class="launch-btn" id="aircraft-confirm"><span>CONFIRM AIRFRAME</span><i>→</i></button>
+        </div>
+        <div class="preview-hint">LIVE 3D PREVIEW · DRAG TO ROTATE</div>
+      </section>
+
+      <!-- ===================== SETTINGS ===================== -->
+      <section id="screen-settings" class="screen dark-left">
+        <div class="screen-head">
+          <button class="back-btn" data-goto="main">← MAIN MENU</button>
+          <div class="kicker">SETTINGS</div>
+          <h2>FLIGHT SYSTEMS</h2>
+          <p>Audio, controls and graphics. Changes apply immediately and are saved on this device.</p>
+        </div>
+        <div class="settings-grid">
+          <div class="settings-col">
+            <h3>AUDIO</h3>
+            <label class="range-row"><span>MASTER VOLUME</span><input type="range" id="set-master" min="0" max="1" step="0.01" /><b id="val-master">80%</b></label>
+            <label class="range-row"><span>MUSIC</span><input type="range" id="set-music" min="0" max="1" step="0.01" /><b id="val-music">45%</b></label>
+            <label class="range-row"><span>ENGINE &amp; EFFECTS</span><input type="range" id="set-sfx" min="0" max="1" step="0.01" /><b id="val-sfx">80%</b></label>
+            <label class="toggle-row"><span>RADIO VOICES</span><input type="checkbox" id="set-voice" /><i></i></label>
+            <p class="fine-note">Radio voices use your browser's speech engine. All music and effects are synthesized live.</p>
+            <h3>CONTROLS</h3>
+            <label class="range-row"><span>MOUSE SENSITIVITY</span><input type="range" id="set-sensitivity" min="0.3" max="2.5" step="0.05" /><b id="val-sensitivity">1.00</b></label>
+            <label class="toggle-row"><span>INVERT PITCH (W = NOSE UP)</span><input type="checkbox" id="set-invert" /><i></i></label>
+            <label class="range-row"><span>CAMERA SHAKE</span><input type="range" id="set-shake" min="0" max="1.5" step="0.05" /><b id="val-shake">0.70</b></label>
+          </div>
+          <div class="settings-col">
+            <h3>GRAPHICS</h3>
+            <div class="segmented quality-seg" id="quality-seg">
+              <button data-quality="low">LOW</button>
+              <button data-quality="medium" class="active">MEDIUM</button>
+              <button data-quality="high">HIGH</button>
+              <button data-quality="ultra">ULTRA</button>
+              <button data-quality="cinematic">CINEMATIC</button>
+            </div>
+            <p class="fine-note" id="quality-note"></p>
+            <h3>CONTROL REFERENCE</h3>
+            <div class="key-grid">
+              <div><kbd>W</kbd><kbd>S</kbd><span>Pitch down / up (or <kbd>↑</kbd><kbd>↓</kbd>)</span></div>
+              <div><kbd>A</kbd><kbd>D</kbd><span>Roll onto your side — release to level the wings (or <kbd>←</kbd><kbd>→</kbd>)</span></div>
+              <div><kbd>Q</kbd><kbd>E</kbd><span>Rudder yaw left / right</span></div>
+              <div><kbd>Shift</kbd><kbd>Ctrl</kbd><span>Throttle up / down</span></div>
+              <div><kbd>Space</kbd><span>Afterburner</span></div>
+              <div><kbd>B</kbd><span>Air brake</span></div>
+              <div><kbd>G</kbd><span>Landing gear</span></div>
+              <div><kbd>H</kbd><span>Tail hook (carrier landing)</span></div>
+              <div><kbd>F</kbd><span>Flares</span></div>
+              <div><kbd>Enter</kbd> / <kbd>LMB</kbd><span>Fire missile or release weapon</span></div>
+              <div><kbd>V</kbd><span>Cycle camera</span></div>
+              <div><kbd>T</kbd><span>Slow-motion replay camera</span></div>
+              <div><kbd>P</kbd> / <kbd>Esc</kbd><span>Pause</span></div>
+              <div><kbd>Mouse</kbd><span>Click to capture, then move to fly. Stick self-centers slowly.</span></div>
+            </div>
+            <p class="fine-note">Gamepad: left stick flies, triggers throttle, A fires, B flares, X afterburner, Y camera.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== PAUSE ===================== -->
+      <div id="screen-pause" class="overlay hidden">
+        <div class="overlay-card">
+          <div class="kicker">FLIGHT SUSPENDED</div>
+          <h2>PAUSED</h2>
+          <div class="overlay-actions">
+            <button class="menu-btn primary" id="pause-resume"><span>RESUME FLIGHT</span><i>→</i></button>
+            <button class="menu-btn" id="pause-restart"><span>RESTART MISSION</span><i>↻</i></button>
+            <button class="menu-btn" id="pause-checkpoint"><span>LAST CHECKPOINT</span><i>⤾</i></button>
+            <button class="menu-btn" id="pause-settings"><span>CONTROLS &amp; SETTINGS</span><i>⚙</i></button>
+            <button class="menu-btn" id="pause-quit"><span>ABORT TO MAIN MENU</span><i>×</i></button>
+          </div>
+          <div class="pause-stats" id="pause-stats"></div>
+        </div>
+      </div>
+
+      <!-- ===================== RESULT ===================== -->
+      <div id="screen-result" class="overlay hidden">
+        <div class="overlay-card result-card">
+          <div class="kicker" id="result-kicker">MISSION COMPLETE</div>
+          <h2 id="result-title">MISSION ACCOMPLISHED</h2>
+          <p id="result-subtitle"></p>
+          <div class="result-grade" id="result-grade">A</div>
+          <div class="result-stats" id="result-stats"></div>
+          <div class="overlay-actions horizontal">
+            <button class="menu-btn primary" id="result-next"><span>NEXT MISSION</span><i>→</i></button>
+            <button class="menu-btn" id="result-retry"><span>FLY AGAIN</span><i>↻</i></button>
+            <button class="menu-btn" id="result-checkpoint"><span>LAST CHECKPOINT</span><i>⤾</i></button>
+            <button class="menu-btn" id="result-menu"><span>MAIN MENU</span><i>×</i></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="toast"></div>
+
+      <!-- ===================== LOADING ===================== -->
+      <div id="loading">
+        <div class="loading-inner">
+          <div class="loading-mark">TG<span>M</span></div>
+          <div class="loading-title">TOP GUN: MAVERICK</div>
+          <div class="loading-sub" id="loading-status">ERODING MOUNTAINS…</div>
+          <div class="loading-bar"><div class="loading-fill" id="loading-fill"></div></div>
+          <div class="loading-tip">TIP: ROLL FIRST, THEN PULL. THE LIFT VECTOR TURNS THE AIRCRAFT.</div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
