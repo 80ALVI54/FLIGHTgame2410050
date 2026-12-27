@@ -20,10 +20,13 @@ interface TreeInstance {
 
 function createTreeGeometry(): THREE.BufferGeometry {
   const parts = [
-    { geometry: new THREE.CylinderGeometry(0.18, 0.36, 5.2, 6), y: 2.6, color: new THREE.Color(0x59412b) },
-    { geometry: new THREE.ConeGeometry(3.7, 7.4, 7), y: 5.1, color: new THREE.Color(0x2d6240) },
-    { geometry: new THREE.ConeGeometry(2.9, 7.1, 7), y: 8.4, color: new THREE.Color(0x347549) },
-    { geometry: new THREE.ConeGeometry(1.95, 5.5, 7), y: 11.4, color: new THREE.Color(0x3d8050) },
+    { geometry: new THREE.CylinderGeometry(0.22, 0.42, 7.2, 7), x: 0, y: 3.6, z: 0, color: new THREE.Color(0x59412b) },
+    { geometry: new THREE.CylinderGeometry(0.1, 0.18, 3.8, 5), x: -0.8, y: 6.2, z: 0, color: new THREE.Color(0x59412b), rz: -0.72 },
+    { geometry: new THREE.CylinderGeometry(0.1, 0.18, 3.8, 5), x: 0.8, y: 6.2, z: 0, color: new THREE.Color(0x59412b), rz: 0.72 },
+    { geometry: new THREE.IcosahedronGeometry(3.1, 1), x: 0, y: 8.5, z: 0, color: new THREE.Color(0x2d6240) },
+    { geometry: new THREE.IcosahedronGeometry(2.35, 1), x: -1.75, y: 7.7, z: 0.35, color: new THREE.Color(0x347549) },
+    { geometry: new THREE.IcosahedronGeometry(2.15, 1), x: 1.7, y: 8.0, z: -0.5, color: new THREE.Color(0x3d8050) },
+    { geometry: new THREE.IcosahedronGeometry(2.0, 1), x: -0.25, y: 10.6, z: 0.2, color: new THREE.Color(0x347549) },
   ];
   const positions: number[] = [];
   const normals: number[] = [];
@@ -32,7 +35,8 @@ function createTreeGeometry(): THREE.BufferGeometry {
 
   for (const part of parts) {
     const geometry = part.geometry;
-    geometry.translate(0, part.y, 0);
+    if ('rz' in part && part.rz !== undefined) geometry.rotateZ(part.rz);
+    geometry.translate(part.x, part.y, part.z);
     const position = geometry.getAttribute('position');
     const normal = geometry.getAttribute('normal');
     const start = positions.length / 3;
@@ -57,7 +61,7 @@ function createTreeGeometry(): THREE.BufferGeometry {
   return combined;
 }
 
-/** Streams low-poly, shaded evergreen stands around the active flight area. */
+/** Streams low-poly, shaded broadleaf stands around the active flight area. */
 export class MountainForest {
   readonly group = new THREE.Group();
   private readonly geometry = createTreeGeometry();

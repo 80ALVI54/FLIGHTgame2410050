@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "source": "EOX Sentinel-2 cloudless 2025 (modified Copernicus Sentinel data)",
+  "sourceLayer": "s2cloudless-2025_3857",
+  "sourceUrl": "https://cloudless.eox.at/",
+  "capabilitiesUrl": "https://tiles.maps.eox.at/wmts/1.0.0/WMTSCapabilities.xml",
+  "license": "CC BY-NC-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  "attribution": "Sentinel-2 cloudless 2025 by EOX IT Services GmbH; contains modified Copernicus Sentinel data 2025; CC BY-NC-SA 4.0.",
+  "projection": "WGS84 / UTM zone 46N",
+  "tileZoom": 13,
+  "tileCount": 1040,
+  "tileBytes": 11086093,
+  "capabilitiesBytes": 67911,
+  "image": "satellite.jpg",
+  "imageBytes": 10396428,
+  "imageWidth": 4096,
+  "imageHeight": 6345,
+  "worldRect": {
+    "minX": -37658.22462287807,
+    "minZ": -27459.9222973953,
+    "width": 114837.44260530605,
+    "height": 177899.62221331522
+  }
+}

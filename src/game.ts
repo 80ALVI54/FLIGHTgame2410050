@@ -17,7 +17,7 @@ import { City } from './world/city';
 import { ENV_PRESETS, SkySystem } from './world/sky';
 import { duskAt } from './world/atmosphere';
 import { MountainForest } from './world/forest';
-import { loadGeographicTerrain } from './world/geodata';
+import { loadGeographicTerrain, loadSatelliteMap } from './world/geodata';
 import { GeographicFeatureStream } from './world/geofeatures';
 import { SunShade } from './world/sunshade';
 import { buildErosion, createOcean, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
@@ -65,6 +65,7 @@ export class Game implements MissionHost {
   readonly hud: HUD;
   readonly input: Input;
   terrain!: Terrain;
+  private satelliteMap: Awaited<ReturnType<typeof loadSatelliteMap>> | null = null;
   city!: City;
   geographicFeatures: GeographicFeatureStream | null = null;
   forest: MountainForest | null = null;
@@ -214,9 +215,10 @@ export class Game implements MissionHost {
   // ==========================================================================
 
   async initWorld(progress: (status: string, pct: number) => void): Promise<void> {
-    progress('LOADING COX’S BAZAR–CHATTOGRAM TERRAIN DATA', 5);
+    progress('LOADING COX’S BAZAR–CHATTOGRAM TERRAIN & SENTINEL-2 SURFACE DATA', 5);
     await nextFrame();
-    await loadGeographicTerrain();
+    const [, satelliteMap] = await Promise.all([loadGeographicTerrain(), loadSatelliteMap(this.renderer.capabilities.maxTextureSize)]);
+    this.satelliteMap = satelliteMap;
     const qp = qualityParams(this.quality);
     progress('CUTTING RIVER CHANNELS · HYDRAULIC EROSION', 14);
     await nextFrame();
@@ -249,6 +251,10 @@ export class Game implements MissionHost {
     if (this.terrain) {
       this.sky.applyTo(this.terrain.material.uniforms);
       this.bindShade(this.terrain.material.uniforms);
+      if (this.satelliteMap) {
+        this.terrain.material.uniforms.uSatelliteMap.value = this.satelliteMap.texture;
+        (this.terrain.material.uniforms.uSatelliteRect.value as THREE.Vector4).copy(this.satelliteMap.worldRect);
+      }
     }
     this.sky.applyTo(this.ocean.material.uniforms);
     this.bindShade(this.ocean.material.uniforms);

@@ -32,6 +32,24 @@ try {
     const game = api.game;
     const { worldToGeographic } = await import('/src/world/georeference.ts');
     const { terrainHeight } = await import('/src/world/terrain.ts');
+    const satelliteResponse = await fetch('/data/corridor/satellite.json');
+    if (!satelliteResponse.ok) throw new Error(`Satellite metadata unavailable: ${satelliteResponse.status}`);
+    const satelliteMetadata = await satelliteResponse.json();
+    const satelliteTexture = game.terrain.material.uniforms.uSatelliteMap.value;
+    const satelliteRect = game.terrain.material.uniforms.uSatelliteRect.value;
+    if (
+      satelliteMetadata.license !== 'CC BY-NC-SA 4.0' ||
+      !satelliteTexture?.image ||
+      satelliteMetadata.imageWidth <= 0 ||
+      satelliteMetadata.imageHeight <= 0 ||
+      satelliteTexture.image.width > game.renderer.capabilities.maxTextureSize ||
+      satelliteTexture.image.height > game.renderer.capabilities.maxTextureSize ||
+      satelliteTexture.colorSpace !== 'srgb' ||
+      satelliteRect.z <= 0 ||
+      satelliteRect.w <= 0
+    ) {
+      throw new Error('The georeferenced satellite atlas is not loaded correctly.');
+    }
     const locations = new Map(api.debugLocations.map((location) => [location.id, location]));
     const anchor = worldToGeographic(8500, 13500);
     if (Math.abs(anchor.longitude - 91.8344348) > 1e-6 || Math.abs(anchor.latitude - 22.333778) > 1e-6) {
@@ -114,6 +132,14 @@ try {
     if (game.geographicFeatures.loadedChunkCount() === 0) throw new Error('No OSM map chunks streamed near Chattogram.');
     if (game.terrain.blockCount() === 0) throw new Error('No terrain clipmap blocks were built.');
     return {
+      satelliteAtlas: {
+        sourceLayer: satelliteMetadata.sourceLayer,
+        sourceDimensions: [satelliteMetadata.imageWidth, satelliteMetadata.imageHeight],
+        gpuDimensions: [satelliteTexture.image.width, satelliteTexture.image.height],
+        maxTextureSize: game.renderer.capabilities.maxTextureSize,
+        colorSpace: satelliteTexture.colorSpace,
+        worldRect: satelliteRect.toArray(),
+      },
       geographicSites,
       collision,
       seamError,

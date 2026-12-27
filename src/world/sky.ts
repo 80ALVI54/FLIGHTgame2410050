@@ -34,7 +34,7 @@ export const ENV_PRESETS: Record<string, EnvPreset> = {
   freeOcean: { sunElevation: 17, sunAzimuth: 95, fogDensity: 0.00006, cloudCoverage: 0.36, cloudBase: 2800, cloudWind: 8, godRays: 0.4, snowLine: 1500, mist: 0.35, shade: 1 },
   freeDesert: { sunElevation: 36, sunAzimuth: 210, fogDensity: 0.00004, cloudCoverage: 0.2, cloudBase: 4600, cloudWind: 11, godRays: 0.2, snowLine: 1700, mist: 0.2, shade: 1 },
   // The one Free Flight map: low golden sun; the dusk builds up near the city.
-  world: { sunElevation: 16, sunAzimuth: 130, fogDensity: 0.00005, cloudCoverage: 0.38, cloudBase: 3800, cloudWind: 10, godRays: 0.75, snowLine: 2080, exposure: 1.0, mist: 0.68, shade: 1, dusk: 1 },
+  world: { sunElevation: 16, sunAzimuth: 130, fogDensity: 0.00005, cloudCoverage: 0.38, cloudBase: 3800, cloudWind: 10, godRays: 0.75, snowLine: 2080, exposure: 0.72, mist: 0.36, shade: 1, dusk: 1 },
   menu: { sunElevation: 13, sunAzimuth: 246, fogDensity: 0.000044, cloudCoverage: 0.46, cloudBase: 3600, cloudWind: 10, godRays: 1.0, snowLine: 1420, mist: 0.7, shade: 1 },
 };
 

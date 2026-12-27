@@ -468,6 +468,8 @@ const TERRAIN_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uSnowLine;
   uniform float uMistAmount;
+  uniform sampler2D uSatelliteMap;
+  uniform vec4 uSatelliteRect;
   ${SHADE_GLSL}
   ${MIST_GLSL}
 
@@ -553,6 +555,17 @@ const TERRAIN_FRAG = /* glsl */ `
     albedo = mix(albedo, snowCol, clamp(snow, 0.0, 1.0));
     albedo = mix(albedo, vec3(0.52, 0.68, 0.80), ice);
 
+    // Surface detail stays under the terrain lighting, river and atmosphere.
+    vec2 satelliteUv = vec2(
+      (P.x - uSatelliteRect.x) / uSatelliteRect.z,
+      1.0 - (P.z - uSatelliteRect.y) / uSatelliteRect.w
+    );
+    float inSatelliteMap =
+      step(0.0, satelliteUv.x) * step(satelliteUv.x, 1.0) *
+      step(0.0, satelliteUv.y) * step(satelliteUv.y, 1.0);
+    vec3 satelliteColor = texture2D(uSatelliteMap, clamp(satelliteUv, 0.001, 0.999)).rgb;
+    albedo = mix(albedo, satelliteColor, inSatelliteMap * 0.88);
+
     // ---- Canyon river -------------------------------------------------------
     // White water runs along the canyon floor (same centre line as CANYON in terrain.ts).
     // It follows the canyon from the south entry at z = 5300 to the basin at z = -17600.
@@ -615,6 +628,8 @@ export function createTerrainMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uSnowLine: { value: 1480 },
       uMistAmount: { value: 1 },
+      uSatelliteMap: { value: null },
+      uSatelliteRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       uShadeTex: { value: null },
       uShadeRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       uShadeStrength: { value: 1 },
@@ -935,9 +950,9 @@ const OCEAN_FRAG = /* glsl */ `
     return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
   }
   float waves(vec2 p, float t) {
-    return noise(p * 0.14 + vec2(t * 0.22, t * 0.11)) * 0.55 +
-           noise(p * 0.37 + vec2(-t * 0.36, t * 0.21)) * 0.3 +
-           noise(p * 1.1 + vec2(t * 0.5, -t * 0.32)) * 0.15;
+    return noise(p * 0.018 + vec2(t * 0.025, t * 0.012)) * 0.55 +
+           noise(p * 0.052 + vec2(-t * 0.04, t * 0.023)) * 0.3 +
+           noise(p * 0.13 + vec2(t * 0.055, -t * 0.035)) * 0.15;
   }
   void main() {
     vec3 P = vWorldPos;
@@ -945,11 +960,11 @@ const OCEAN_FRAG = /* glsl */ `
     float t = uTime;
     float oceanDist = length(cameraPosition - P);
     // Calm the small wave normals with distance so the far sea does not sparkle.
-    float e = 2.5 + oceanDist * 0.0012;
+    float e = 3.5 + oceanDist * 0.0022;
     float h0 = waves(p, t);
     float hx = waves(p + vec2(e, 0.0), t);
     float hz = waves(p + vec2(0.0, e), t);
-    float waveAmp = 0.9 * exp(-oceanDist * 0.000055);
+    float waveAmp = 0.62 * exp(-oceanDist * 0.000085);
     vec3 N = normalize(vec3((h0 - hx) * waveAmp, 1.0, (h0 - hz) * waveAmp));
     vec3 V = normalize(cameraPosition - P);
     vec3 L = normalize(uSunDir);
@@ -962,15 +977,16 @@ const OCEAN_FRAG = /* glsl */ `
     vec3 R = reflect(-V, N);
     float ry = clamp(R.y, 0.0, 1.0);
     vec3 skyRef = mix(uSkyHorizon, uSkyZenith, pow(ry, 0.55));
+    skyRef *= mix(0.60, 0.86, smoothstep(2500.0, 30000.0, oceanDist));
     vec3 col = mix(deep, skyRef, fres);
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), 220.0) * 3.2 + pow(max(dot(N, H), 0.0), 24.0) * 0.28;
+    float spec = pow(max(dot(N, H), 0.0), 96.0) * 0.82 + pow(max(dot(N, H), 0.0), 20.0) * 0.12;
     // Water falls into the mountain shade like the land around it.
     float shadeV = shadeVisibility(vec3(P.x, 0.0, P.z), 18.0);
     col += uSunColor * spec * shadeV;
     col = mix(col * vec3(0.72, 0.80, 0.92), col, mix(0.35, 1.0, shadeV));
-    float foam = smoothstep(0.80, 0.93, h0) * (0.3 + 0.7 * noise(p * 0.8 + t * 0.4)) * exp(-oceanDist * 0.00012);
-    col = mix(col, vec3(0.82, 0.90, 0.94), foam * 0.28 * (0.4 + 0.6 * shadeV));
+    float foam = smoothstep(0.86, 0.97, h0) * (0.3 + 0.7 * noise(p * 0.08 + t * 0.04)) * exp(-oceanDist * 0.00012);
+    col = mix(col, vec3(0.82, 0.90, 0.94), foam * 0.16 * (0.4 + 0.6 * shadeV));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
