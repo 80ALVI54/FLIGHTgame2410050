@@ -1,15 +1,16 @@
-// Screenshot harness: npm run look -- <out.jpg> <place> <seconds> [aircraft]
+// Screenshot harness: npm run look -- <out.jpg> <place> <seconds> [aircraft] [holdKey] [releaseAt]
 //
 // Starts the game in a headless browser, launches Free Flight at the named
 // place with afterburner held, flies for <seconds> of game time and saves a
-// JPEG frame. Places come from FREE_LOCATIONS (lake, ocean, city, canyon,
-// mountains, desert, carrier).
+// JPEG frame. Places come from FREE_LOCATIONS (for example valley, ridge,
+// city, towers, canyon, desert, or carrier).
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import path from 'node:path';
 
-const [out = 'look.jpg', place = 'ocean', secondsArg = '2', aircraft = 'fa18e'] = process.argv.slice(2);
+const [out = 'look.jpg', place = 'ocean', secondsArg = '2', aircraft = 'fa18e', holdKey, releaseAtArg] = process.argv.slice(2);
 const seconds = Math.max(0, parseFloat(secondsArg) || 0);
+const releaseAt = Number.parseFloat(releaseAtArg);
 const outPath = path.resolve(process.cwd(), out);
 
 const server = await createServer({
@@ -68,6 +69,15 @@ try {
 
   // Hold the afterburner (Space) so the jet accelerates through Mach.
   await page.keyboard.down('Space');
+  if (holdKey) await page.keyboard.down(holdKey);
+  if (holdKey && Number.isFinite(releaseAt)) {
+    await page.waitForFunction(
+      ({ t0, releaseAt }) => ((window.__MAVERICK__.game.time ?? 0) - t0) >= releaseAt,
+      { t0, releaseAt },
+      { timeout: 240000, polling: 50 },
+    );
+    await page.keyboard.up(holdKey);
+  }
   await page.waitForFunction(
     ({ t0, seconds }) => ((window.__MAVERICK__.game.time ?? 0) - t0) >= seconds,
     { t0, seconds },
@@ -84,7 +94,7 @@ try {
   await page.waitForTimeout(400);
   await page.screenshot({ path: outPath, type: 'jpeg', quality: 90 });
   console.log(`[look] ${outPath} place=${place} t=${seconds}s aircraft=${aircraft}`);
-  console.log(`[look] mach=${info.mach} speed=${info.speed} altitude=${info.altitude} agl=${info.agl}`);
+  console.log(`[look] mach=${info.mach} speed=${info.speed} altitude=${info.altitude} agl=${info.agl} roll=${info.rollDeg}`);
 } catch (e) {
   console.error('[look] failed:', e.message);
   code = 1;

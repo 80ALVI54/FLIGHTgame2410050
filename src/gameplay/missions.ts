@@ -418,7 +418,7 @@ export const FREE_LOCATIONS: FreeLocation[] = [
     env: 'freeCity',
     x: 8500,
     z: 14300,
-    altAGL: 310,
+    altAGL: 120,
     heading: 0,
     airspeed: 150,
   },

@@ -103,9 +103,8 @@ Bottleneck findings:
 
 ## 6. Changes made
 
-1. `src/core/settings.ts`, `index.html`: added `ultra` (DPR ≤ 2, 2048 shadows, 8 clipmap
-   levels, 150 clouds, 17×17 city grid, 24 blocks) and `cinematic` (DPR ≤ 2.5, 4096
-   shadows, 8 levels, 190 clouds, 19×19 grid, 30 blocks) tiers.
+1. `src/core/settings.ts`, `main.ts`: quality settings expose Low / Medium / High /
+   Ultra / Cinematic; the current city grids range from 31×31 to 59×59.
 2. `src/game.ts`: distance culling for the city group (> radius + 6 km) and carrier group
    (> 9 km). Measured effect: 0–1 draw call in the three test views, because camera
    frustum culling already removed them. It removes the visibility work, not draw calls.
@@ -120,11 +119,12 @@ Bottleneck findings:
 - Blender models: not imported, not re-exported, not re-rendered; no Blender on the VM.
   No Blender rendering changes were made; scripts are preserved unmodified.
 - Blender-side material/geometry improvements (sections 2–4) were not made.
-- No new atmospheric features (HDRI, volumetric clouds, new ray marching): existing
-  Rayleigh sky, PMREM IBL, instanced clouds and light rays were kept as is.
+- No new HDRI, volumetric-cloud, or ray-marching architecture was added. The existing
+  Rayleigh sky, PMREM IBL, mist, shadow map, aerial perspective and depth-aware rays
+  were retained; follow-up visual tuning is recorded in section 9.
 - No aircraft LOD for the procedural models, no billboard impostors for buildings,
   no mesh quantisation, no trim sheets, no wave-function-collapse city, no merging of
-  carrier/parked-aircraft draw calls, no camera/motion-blur changes.
+  carrier/parked-aircraft draw calls, and no motion-blur changes.
 - No before/after FPS or GPU frame times: cloud VM is present-bound (~90 ms/frame).
 - Only the F/A-18E was compared visually (hangar preview). F/A-18F, F-14 and Darkstar
   share the same `paint()` path and build succeeded, but were not screenshotted.
@@ -134,3 +134,33 @@ Bottleneck findings:
 - Before: `screenshots/aircraft-fa18.png` (plain fins/wings).
 - After: `screenshots/audit-after-aircraft.png` (panel seams, rivets, roughness variation).
 - City: `screenshots/city-v2-skyline.png`, `screenshots/city-v2-towers.png` (unchanged).
+
+## 9. Follow-up: shared world and flight readability
+
+- The game remains one continuous world for campaign, training, and free flight;
+  the locations select launch points rather than separate maps.
+- `src/world/terrain.ts` varies peak sharpness by massif and adds broad relief.
+  `src/world/forest.ts` streams instanced evergreen stands, filtered by terrain
+  height and slope and kept clear of the city and salt flat.
+- City grid sizes were expanded across quality tiers (31×31 Low through 59×59
+  Cinematic). See `WFC_CITY.md` for the current 46 m tile scale.
+- The 96×48 Rayleigh sky LUT, 6× land-air scale, 6×7 km terrain shade map and
+  depth-aware 56-step rays already existed. The follow-up lowers mountain mist
+  and ray strength, evaluates dusk at the camera/world location, and uses a
+  Reinhard highlight shoulder after exposure while retaining twice the valley
+  exposure inside the city dusk.
+- Free Flight's tower start is now 120 m AGL. `R` requests the existing
+  quaternion-controlled 90° bank, the tower approach requests the same bank
+  automatically, and city collision checks include both wing tips. Camera bank
+  follows at one quarter strength.
+- Visual checks: `npm run look -- /tmp/valley.jpg valley 2`,
+  `npm run look -- /tmp/early.jpg ridge 1.5`,
+  `npm run look -- /tmp/city.jpg city 2`, and
+  `npm run look -- /tmp/gap.jpg towers 3.85`. The screenshot harness also accepts
+  an optional key and release time after the aircraft name (for example
+  `KeyR 0.35`) and reports bank angle for roll checks. The R test reached 87.9°
+  by 0.35 s and returned to 0° after release; the tower run reached 90° and
+  cleared the gap at 3.85 s.
+- The towers Free Flight launch has no AI wingman in the current mission setup;
+  no separate green-jet route was introduced there. Existing Hangman formation
+  behavior remains scoped to the missions that spawn him.

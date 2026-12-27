@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, DEG, smoothstep } from '../core/math';
 import type { Quality } from '../core/settings';
-import { Atmosphere, SKY_LUT_GLSL, sunLightStrength } from './atmosphere';
+import { Atmosphere, duskAt, SKY_LUT_GLSL, sunLightStrength } from './atmosphere';
 
 export interface EnvPreset {
   sunElevation: number; // degrees above horizon
@@ -29,8 +29,8 @@ export const ENV_PRESETS: Record<string, EnvPreset> = {
   darkstar: { sunElevation: 52, sunAzimuth: 150, fogDensity: 0.000032, cloudCoverage: 0.5, cloudBase: 3400, cloudWind: 16, godRays: 0.1, snowLine: 1600, mist: 0.25, shade: 1 },
   strike: { sunElevation: 8, sunAzimuth: 286, fogDensity: 0.000055, cloudCoverage: 0.44, cloudBase: 3500, cloudWind: 12, godRays: 1.15, snowLine: 1380, mist: 0.6, shade: 1 },
   dogfight: { sunElevation: 47, sunAzimuth: 205, fogDensity: 0.00005, cloudCoverage: 0.4, cloudBase: 3900, cloudWind: 9, godRays: 0.15, snowLine: 1520, mist: 0.45, shade: 1 },
-  freeCity: { sunElevation: 9, sunAzimuth: 224, fogDensity: 0.000052, cloudCoverage: 0.3, cloudBase: 3300, cloudWind: 8, godRays: 0.12, snowLine: 1500, exposure: 1.0, mist: 0.22, shade: 0, dusk: 1 },
-  freeMountains: { sunElevation: 24, sunAzimuth: 130, fogDensity: 0.000048, cloudCoverage: 0.4, cloudBase: 4100, cloudWind: 9, godRays: 0.6, snowLine: 2080, exposure: 1.0, mist: 0.9, shade: 1 },
+  freeCity: { sunElevation: 9, sunAzimuth: 224, fogDensity: 0.000052, cloudCoverage: 0.3, cloudBase: 3300, cloudWind: 8, godRays: 0.12, snowLine: 1500, exposure: 1.0, mist: 0.22, shade: 0 },
+  freeMountains: { sunElevation: 24, sunAzimuth: 130, fogDensity: 0.000048, cloudCoverage: 0.4, cloudBase: 4100, cloudWind: 9, godRays: 0.12, snowLine: 2080, exposure: 1.0, mist: 0.3, shade: 1 },
   freeOcean: { sunElevation: 17, sunAzimuth: 95, fogDensity: 0.00006, cloudCoverage: 0.36, cloudBase: 2800, cloudWind: 8, godRays: 0.4, snowLine: 1500, mist: 0.35, shade: 1 },
   freeDesert: { sunElevation: 36, sunAzimuth: 210, fogDensity: 0.00004, cloudCoverage: 0.2, cloudBase: 4600, cloudWind: 11, godRays: 0.2, snowLine: 1700, mist: 0.2, shade: 1 },
   menu: { sunElevation: 13, sunAzimuth: 246, fogDensity: 0.000044, cloudCoverage: 0.46, cloudBase: 3600, cloudWind: 10, godRays: 1.0, snowLine: 1420, mist: 0.7, shade: 1 },
@@ -265,7 +265,7 @@ export class SkySystem {
     this.exposure = preset.exposure ?? 1.0;
     this.mist = preset.mist ?? 0.6;
     this.shade = preset.shade ?? 1.0;
-    this.dusk = preset.dusk ?? 0;
+    this.dusk = 0;
     this.rayStrength = (preset.godRays ?? 0.5) * (0.35 + 0.65 * low);
 
     this.sunLight.color.copy(this.atmo.sunColor);
@@ -327,6 +327,7 @@ export class SkySystem {
     this.time += dt;
     const cameraPos = camera.position;
     this.skyMesh.position.copy(cameraPos);
+    this.dusk = duskAt(cameraPos.x, cameraPos.z);
     const wind = this.preset.cloudWind;
     this.cloudOffset.x += wind * dt * 0.00021;
     this.cloudOffset.y += wind * dt * 0.00008;

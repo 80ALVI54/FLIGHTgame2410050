@@ -199,7 +199,7 @@ export class Input {
   getFlightControls(): FlightControls {
     const inv = this.opts.getInvertPitch() ? -1 : 1;
     const kbPitch = (this.isDown('KeyS', 'ArrowDown') ? 1 : 0) - (this.isDown('KeyW', 'ArrowUp') ? 1 : 0);
-    const kbRoll = (this.isDown('KeyD', 'ArrowRight') ? 1 : 0) - (this.isDown('KeyA', 'ArrowLeft') ? 1 : 0);
+    const kbRoll = (this.isDown('KeyD', 'ArrowRight') ? 1 : 0) - (this.isDown('KeyA', 'ArrowLeft') ? 1 : 0) + (this.isDown('KeyR') ? 1 : 0);
     const kbYaw = (this.isDown('KeyE') ? 1 : 0) - (this.isDown('KeyQ') ? 1 : 0);
 
     // Gamepad: left stick. Stick up = nose down (same as W), right = roll right.

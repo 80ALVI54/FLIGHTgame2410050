@@ -16,6 +16,7 @@ import { Carrier, HANGAR_BAY } from './world/carrier';
 import { City } from './world/city';
 import { ENV_PRESETS, SkySystem } from './world/sky';
 import { duskAt } from './world/atmosphere';
+import { MountainForest } from './world/forest';
 import { SunShade } from './world/sunshade';
 import { buildErosion, createOcean, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
 
@@ -63,6 +64,7 @@ export class Game implements MissionHost {
   readonly input: Input;
   terrain!: Terrain;
   city!: City;
+  forest: MountainForest | null = null;
   erosion!: { canyon: ErosionField; strike: ErosionField };
 
   // Runtime state.
@@ -93,6 +95,18 @@ export class Game implements MissionHost {
   private camPos = new THREE.Vector3(0, 3000, 0);
   private camQuat = new THREE.Quaternion();
   private camUp = new THREE.Vector3(0, 1, 0);
+  private cameraTargetQuat = new THREE.Quaternion();
+  private cameraLevelQuat = new THREE.Quaternion();
+  private cameraRelativeQuat = new THREE.Quaternion();
+  private cameraBankQuat = new THREE.Quaternion();
+  private cameraBasis = new THREE.Matrix4();
+  private cameraForward = new THREE.Vector3();
+  private cameraRight = new THREE.Vector3();
+  private cameraLevelUp = new THREE.Vector3();
+  private cameraBack = new THREE.Vector3();
+  private cameraUp = new THREE.Vector3();
+  private cameraRollAxis = new THREE.Vector3(0, 0, 1);
+  private cameraRoll = 0;
   private snapCamera = true;
   private groundStation: THREE.Vector3 | null = null;
   private tmpA = new THREE.Vector3();
@@ -204,6 +218,7 @@ export class Game implements MissionHost {
     progress('BUILDING RIVER-CUT TERRAIN CLIPMAPS', 42);
     await nextFrame();
     this.terrain = new Terrain(this.scene, this.quality, this.erosion);
+    this.forest = new MountainForest(this.scene, this.shade);
     progress('GENERATING STREETS & TOWERS · WAVE FUNCTION COLLAPSE', 64);
     await nextFrame();
     this.city = new City(qp.cityGrid, this.shade);
@@ -255,8 +270,8 @@ export class Game implements MissionHost {
       shadeStrength: this.shade.uniforms.uShadeStrength.value,
       exposure: this.sky.exposure,
       mist: this.sky.mist,
-      dusk: this.sky.dusk,
-      duskSky: this.sky.dusk * duskAt(camera.position.x, camera.position.z),
+      dusk: 1,
+      duskSky: duskAt(camera.position.x, camera.position.z),
       rayStrength: this.sky.rayStrength,
       aerial: 1,
     };
@@ -527,6 +542,7 @@ export class Game implements MissionHost {
     this.sky.update(dt, this.camera, pos);
     this.sky.applyTo(this.terrain.material.uniforms);
     this.sky.applyTo(this.ocean.material.uniforms);
+    this.city?.syncSky(this.sky);
     this.shade.setStrength(this.sky.shade);
     this.shade.markDirty(pos.x, pos.z, this.sky.sunDir);
     this.shade.update();
@@ -942,6 +958,7 @@ export class Game implements MissionHost {
 
     // --------------------------------------------------------------- flight
     const controls = this.input.getFlightControls();
+    if (runner.towerRollRequested) controls.roll = 1;
     this.controls = controls;
 
     // One-shot controls.
@@ -1024,7 +1041,11 @@ export class Game implements MissionHost {
             }
           }
           if (this.state === 'playing' && Math.hypot(x - CITY.x, z - CITY.z) < CITY.radius + 450) {
-            if (this.city.collides(x, y, z, 4.5)) this.crash('COLLISION WITH A BUILDING');
+            const halfSpan = p.spec.wingspan * 0.5;
+            const hit = this.city.collides(x, y, z, 4.5) ||
+              this.city.collides(x + right.x * halfSpan, y + right.y * halfSpan, z + right.z * halfSpan, 1.2) ||
+              this.city.collides(x - right.x * halfSpan, y - right.y * halfSpan, z - right.z * halfSpan, 1.2);
+            if (hit) this.crash('COLLISION WITH A BUILDING');
           }
         }
       }
@@ -1099,6 +1120,7 @@ export class Game implements MissionHost {
     const camGround = terrainHeight(cameraFocus.x, cameraFocus.z);
     const agl = Math.max(aglEstimate, cameraFocus.y - camGround);
     this.terrain.update(cameraFocus.x, cameraFocus.z, budget, agl);
+    this.forest?.update(cameraFocus.x, cameraFocus.z);
     this.shade.setStrength(this.sky.shade);
     this.shade.markDirty(lightFocus.x, lightFocus.z, this.sky.sunDir);
     this.shade.update();
@@ -1548,6 +1570,7 @@ export class Game implements MissionHost {
     const spec = p.spec;
     const mode = this.cameraMode;
     const cockpit = mode === 0 || mode === 1;
+    const cameraAttitude = this.flightCameraAttitude(p, this.cameraTargetQuat);
 
     if (cockpit && !p.onDeck) {
       const gShift = clamp(p.gForce * 0.011, -0.075, 0.11);
@@ -1558,10 +1581,10 @@ export class Game implements MissionHost {
       );
       this.camera.position.copy(local).applyQuaternion(p.quaternion).add(p.position);
       if (this.snapCamera) {
-        this.camQuat.copy(p.quaternion);
+        this.camQuat.copy(cameraAttitude);
         this.snapCamera = false;
       }
-      this.camQuat.slerp(p.quaternion, 1 - Math.exp(-15 * dt));
+      this.camQuat.slerp(cameraAttitude, 1 - Math.exp(-15 * dt));
       this.camera.quaternion.copy(this.camQuat);
       this.camera.up.set(0, 1, 0);
       this.setCameraFov(mode === 0 ? 72 : 88);
@@ -1593,7 +1616,7 @@ export class Game implements MissionHost {
         const speedStretch = clamp((p.speed - 90) * 0.018, 0, 7.5) + p.afterburnerLevel * 3;
         desired.set(spec.chase.x, spec.chase.y, spec.chase.z + speedStretch).applyQuaternion(p.quaternion).add(p.position);
         lookTarget.copy(p.position).addScaledVector(fwd, 46).addScaledVector(acUp, 1.4);
-        up.copy(new THREE.Vector3(0, 1, 0)).lerp(acUp, 0.25).normalize();
+        up.copy(this.flightCameraUp(0.25, this.cameraUp));
         smooth = 10;
         fov = 62 + clamp((p.speed - 110) * 0.018, 0, 8) + p.afterburnerLevel * 3.5;
         break;
@@ -1604,7 +1627,7 @@ export class Game implements MissionHost {
         const off = new THREE.Vector3(Math.sin(ang) * radius, 2.2 + Math.sin(ang * 0.6) * 2.3, -Math.cos(ang) * radius * 0.9);
         desired.copy(p.position).add(off.applyQuaternion(p.quaternion));
         lookTarget.copy(p.position).addScaledVector(fwd, 1.5).addScaledVector(acUp, 0.5);
-        up.copy(new THREE.Vector3(0, 1, 0)).lerp(acUp, 0.2).normalize();
+        up.copy(this.flightCameraUp(0.2, this.cameraUp));
         smooth = 3.5;
         fov = 46;
         break;
@@ -1613,7 +1636,7 @@ export class Game implements MissionHost {
         const radius = spec.wingspan * 1.2 + 7;
         desired.set(radius, 1.8, -1.6).applyQuaternion(p.quaternion).add(p.position);
         lookTarget.copy(p.position).addScaledVector(fwd, 1.2);
-        up.copy(new THREE.Vector3(0, 1, 0)).lerp(acUp, 0.55).normalize();
+        up.copy(this.flightCameraUp(0.55, this.cameraUp));
         smooth = 8;
         fov = 48;
         break;
@@ -1621,7 +1644,7 @@ export class Game implements MissionHost {
       case 5: {
         desired.set(0.0, 2.6, spec.length * 0.5 + 10).applyQuaternion(p.quaternion).add(p.position);
         lookTarget.copy(p.position).addScaledVector(fwd, 6);
-        up.copy(acUp).lerp(new THREE.Vector3(0, 1, 0), 0.15).normalize();
+        up.copy(this.flightCameraUp(0.85, this.cameraUp));
         smooth = 16;
         fov = 58;
         break;
@@ -1647,7 +1670,7 @@ export class Game implements MissionHost {
         const radius = spec.length * 1.15 + 10;
         desired.set(Math.sin(ang) * radius, 2.0 + Math.sin(this.elapsed * 0.5) * 2.6, Math.cos(ang) * radius).applyQuaternion(p.quaternion).add(p.position);
         lookTarget.copy(p.position).addScaledVector(acUp, 0.3);
-        up.copy(new THREE.Vector3(0, 1, 0)).lerp(acUp, 0.22).normalize();
+        up.copy(this.flightCameraUp(0.22, this.cameraUp));
         smooth = 5;
         fov = 42;
         break;
@@ -1676,6 +1699,34 @@ export class Game implements MissionHost {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  private flightCameraAttitude(p: FlightModel, out: THREE.Quaternion): THREE.Quaternion {
+    this.cameraForward.set(0, 0, -1).applyQuaternion(p.quaternion).normalize();
+    this.cameraLevelUp.set(0, 1, 0).addScaledVector(this.cameraForward, -this.cameraForward.y);
+    if (this.cameraLevelUp.lengthSq() < 1e-6) {
+      this.cameraLevelUp.set(1, 0, 0).addScaledVector(this.cameraForward, -this.cameraForward.x);
+    }
+    this.cameraLevelUp.normalize();
+    this.cameraRight.crossVectors(this.cameraForward, this.cameraLevelUp).normalize();
+    this.cameraLevelUp.crossVectors(this.cameraRight, this.cameraForward).normalize();
+    this.cameraBack.copy(this.cameraForward).negate();
+    this.cameraBasis.makeBasis(this.cameraRight, this.cameraLevelUp, this.cameraBack);
+    this.cameraLevelQuat.setFromRotationMatrix(this.cameraBasis);
+    this.cameraRelativeQuat.copy(this.cameraLevelQuat).invert().multiply(p.quaternion);
+    const q = this.cameraRelativeQuat;
+    const roll = Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
+    this.cameraRoll = roll * 0.25;
+    this.cameraBankQuat.setFromAxisAngle(this.cameraRollAxis, this.cameraRoll);
+    return out.copy(this.cameraLevelQuat).multiply(this.cameraBankQuat).normalize();
+  }
+
+  private flightCameraUp(pitchBlend: number, out: THREE.Vector3): THREE.Vector3 {
+    return out
+      .set(0, 1, 0)
+      .lerp(this.cameraLevelUp, pitchBlend)
+      .applyAxisAngle(this.cameraForward, this.cameraRoll)
+      .normalize();
   }
 
   private applyCameraShake(cockpit: boolean): void {
@@ -1801,6 +1852,7 @@ export class Game implements MissionHost {
       throttle: this.player ? Math.round(this.player.throttle * 100) : null,
       ab: this.player ? Math.round(this.player.afterburnerLevel * 100) : null,
       alpha: this.player ? Math.round(this.player.alpha * 57.3 * 10) / 10 : null,
+      rollDeg: this.player ? Math.round(this.player.rollDeg * 10) / 10 : null,
       health: this.player ? Math.round(this.player.health) : null,
       weaponLocks: this.runner?.lockState ?? null,
       objectives: this.runner?.objectives.map((o) => `${o.id}:${o.status}:${o.progress ?? ''}`) ?? [],
