@@ -1132,6 +1132,8 @@ export class Game implements MissionHost {
     this.sky.applyTo(this.terrain.material.uniforms);
     this.sky.applyTo(this.ocean.material.uniforms);
     this.ocean.material.uniforms.uTime.value = this.time;
+    // Waves are computed in world space, so the plane can follow the camera without visible sliding.
+    this.ocean.mesh.position.set(cameraFocus.x, 0, cameraFocus.z);
     const budget = qualityParams(this.quality).budget;
     const camGround = terrainHeight(cameraFocus.x, cameraFocus.z);
     const agl = Math.max(aglEstimate, cameraFocus.y - camGround);

@@ -163,12 +163,12 @@ export interface FreeLocation {
 export const FREE_LOCATIONS: FreeLocation[] = [
   {
     id: 'carrier',
-    title: 'CARRIER · CHATTOGRAM COAST',
+    title: 'CARRIER · COX’S BAZAR',
     tag: 'BAY OF BENGAL · COASTAL RUN',
-    description: 'Start above open water west of Sandwip, facing east toward its real shoreline and the Chattogram coast.',
+    description: 'Start above the Bay of Bengal off Cox’s Bazar beach, facing east toward the shore. Follow the coast north to Chattogram.',
     env: 'world',
-    x: -34400,
-    z: 0,
+    x: 13500,
+    z: 115900,
     altAGL: 100,
     heading: 90,
     airspeed: 165,

@@ -14,6 +14,7 @@ if (!process.env.LD_LIBRARY_PATH && !process.env.DYLD_LIBRARY_PATH) {
   env.LD_LIBRARY_PATH = localLibs;
 }
 const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
   headless: true,
   env,
   args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
