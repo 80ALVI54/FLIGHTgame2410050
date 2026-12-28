@@ -145,7 +145,7 @@ try {
   }
   // One frame to settle after the pause.
   await page.waitForTimeout(400);
-  await page.screenshot({ path: outPath, type: 'jpeg', quality: 90 });
+  await page.screenshot({ path: outPath, type: 'jpeg', quality: 90, timeout: 180000 });
   console.log(`[look] ${outPath} place=${place} t=${seconds}s aircraft=${aircraft} render=${renderMode} view=${viewMode}`);
   console.log(`[look] mach=${liveInfo.mach} speed=${liveInfo.speed} altitude=${liveInfo.altitude} agl=${liveInfo.agl} roll=${liveInfo.rollDeg}`);
   console.log(`[look] world=${JSON.stringify(worldInfo)}`);

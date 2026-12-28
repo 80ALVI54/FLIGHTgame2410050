@@ -424,6 +424,7 @@ const CITY_FRAG = /* glsl */ `
   uniform sampler2D uRoomsTex;
   uniform sampler2D uFurnitureTex;
   uniform float uHasRoomsTex;
+  uniform float uHasFurnTex;
 
   float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -469,21 +470,16 @@ const CITY_FRAG = /* glsl */ `
         u = 0.25 + u * 0.5;
         float v = 0.25 + (1.0 - hp.y) * 0.5;
         vec2 roomUV = vec2(u, (roomIdx + v) / 16.0);
-        vec3 texCol = texture2D(uRoomsTex, roomUV).rgb;
-        texCol = texCol * texCol; // stored as sqrt
+        // Texture is sRGB, so the GPU already returns linear colour here.
+        // Explicit LOD keeps the room sharp up close; far away it fades to its average colour.
+        vec3 texCol = textureLod(uRoomsTex, roomUV, 0.5).rgb;
         roomCol = texCol;
       }
+      // A dark picture frame on the back wall (only the procedural fallback room draws furniture).
       float picture = step(abs(hp.x - 0.68 - r2 * 0.12), 0.09) * step(abs(hp.y - 0.64 - r3 * 0.05), 0.11);
       roomCol = mix(roomCol, vec3(0.10, 0.11, 0.14), picture * 0.82);
-      float office = step(roomId, 0.9);
-      float desk = step(hp.y, 0.33 + r4 * 0.04) * step(0.2, hp.x) * step(hp.x, 0.82) * office;
-      float monitor = step(abs(hp.x - 0.52), 0.11) * step(0.38, hp.y) * step(hp.y, 0.56) * office;
-      float sofa = step(hp.y, 0.30 + r4 * 0.05) * step(0.12, hp.x) * step(hp.x, 0.86) * (1.0 - office);
-      float shelf = step(0.7, hp.x) * step(hp.x, 0.93) * step(0.34, hp.y) * step(hp.y, 0.88) * (1.0 - office) * step(0.45, r1);
-      float sil = clamp(max(max(desk, monitor), max(sofa, shelf)), 0.0, 1.0);
-      roomCol = mix(roomCol, roomCol * 0.16 + vec3(0.015, 0.012, 0.01), sil);
-      // Shelving lines / wall panel seams.
-      float seam = step(0.94, fract(hp.x * 6.0 + r2 * 3.0)) * 0.22;
+      // Wall panel seams.
+      float seam = step(0.94, fract(hp.x * 6.0 + r2 * 3.0)) * 0.10;
       roomCol *= 1.0 - seam;
     } else if (tx <= ty + 0.001) {
       shade = 0.48;
@@ -500,16 +496,6 @@ const CITY_FRAG = /* glsl */ `
       roomCol *= 0.8 + 0.2 * step(0.9, fract(hit.x * 14.0));
     }
 
-    // A furniture card stands between the glass and the back wall, so it slides against the room as you pass.
-    float tc = (0.36 + r4 * 0.1) / d.z;
-    vec3 fh = o + d * tc;
-    float fTop = 0.34 + r3 * 0.14;
-    float fL = 0.14 + r2 * 0.2, fR = fL + 0.22 + r1 * 0.2;
-    float card = step(fL, fh.x) * step(fh.x, fR) * step(fh.y, fTop) * step(tc, t);
-    float cardTop = step(fTop - 0.03, fh.y);
-    vec3 cardCol = mix(vec3(0.035, 0.03, 0.028), wallCol * 0.5, cardTop);
-    roomCol = mix(roomCol, cardCol, card * 0.85);
-
     float litProb = kind < 0.5 ? 0.70 : (kind < 1.5 ? 0.56 : 0.36);
     float grp = hash21(floor(id / vec2(2.0, 1.0)) + seed + 4.2);
     float lit = step(hash21(id + seed * 2.3 + 5.1), litProb + (grp - 0.5) * 0.24);
@@ -519,6 +505,37 @@ const CITY_FRAG = /* glsl */ `
     vec3 litCol = roomCol * lightCol * shade * (0.92 + 0.28 * r3) * depthFade * 1.42;
     vec3 darkCol = roomCol * vec3(0.045, 0.06, 0.10) + vec3(0.006, 0.009, 0.016);
     vec3 col = mix(darkCol, litCol, lit);
+
+    // Furniture cards (furniture.webp: 12 cut-outs, two per row, each 256 x 288).
+    // One or two stand between the glass and the back wall, so they slide against the room as you pass.
+    if (uHasFurnTex > 0.5) {
+      for (int ci = 0; ci < 2; ci++) {
+        float rr = ci == 0 ? r1 : r3;
+        float zc = ci == 0 ? (0.30 + r2 * 0.14) : (0.50 + r4 * 0.16);
+        float tc = zc / d.z;
+        if (tc < t - 0.02) {
+          vec3 fh = o + d * tc;
+          float hm = (ci == 0 ? 1.15 : 0.95) + rr * 0.55; // piece height in metres
+          float hy = hm / 4.8; // in room heights
+          float hx = hm * (256.0 / 288.0) / 8.5; // in room widths
+          float xc = (ci == 0 ? 0.30 : 0.68) + (rr - 0.5) * 0.22;
+          float xf = (fh.x - (xc - hx * 0.5)) / hx;
+          float yf = (fh.y - 0.035) / hy;
+          if (xf > 0.0 && xf < 1.0 && yf > 0.0 && yf < 1.0) {
+            float piece = floor(hash21(id + seed * (ci == 0 ? 6.1 : 8.3) + rr) * 12.0);
+            float colm = mod(piece, 2.0);
+            float row = 5.0 - floor(piece * 0.5); // flipped texture: rows count from the bottom
+            float flip = step(0.5, hash21(id + seed * (ci == 0 ? 2.7 : 4.4)));
+            float fx = flip > 0.5 ? 1.0 - xf : xf;
+            vec2 fuv = vec2((colm + fx) * 0.5, (row + yf) / 6.0);
+            vec4 fc = textureLod(uFurnitureTex, fuv, 0.5);
+            vec3 cardCol = fc.rgb * lightCol * shade * 1.15;
+            vec3 darkCard = fc.rgb * vec3(0.05, 0.06, 0.09) + vec3(0.004, 0.006, 0.010);
+            col = mix(col, mix(darkCard, cardCol, lit), fc.a);
+          }
+        }
+      }
+    }
 
     // Curtains in one window of five, a half-lowered blind in some of the others.
     float kindC = hash21(id * 1.37 + seed * 4.9 + 11.0);
@@ -599,10 +616,7 @@ const CITY_FRAG = /* glsl */ `
       float inW = step(abs(f.x - 0.5), win.x) * step(abs(f.y - 0.5), win.y);
       float mullion = clamp(step(abs(f.x - 0.5), 0.026) + step(abs(f.y - 0.5), 0.022) * step(win.x, 0.4), 0.0, 1.0);
       vec2 wuv = (f - (0.5 - win)) / (2.0 * win);
-      float plainYellow = step(hash21(id + seed * 7.3 + 1.1), 0.333);
-      vec3 winCol;
-      if (plainYellow > 0.5) winCol = vec3(0.92, 0.82, 0.30);
-      else winCol = interiorRoom(id, clamp(wuv, 0.0, 1.0), seed, kind, N, V);
+      vec3 winCol = interiorRoom(id, clamp(wuv, 0.0, 1.0), seed, kind, N, V);
 
       col = facade * (uAmbient * 0.9 + uSunColor * ndl * 0.95);
       col = mix(col, winCol, inW * (1.0 - mullion));
@@ -627,6 +641,7 @@ export function createCityMaterial(): THREE.ShaderMaterial {
       uRoomsTex: { value: null },
       uFurnitureTex: { value: null },
       uHasRoomsTex: { value: 0 },
+      uHasFurnTex: { value: 0 },
     },
   });
 }
@@ -984,9 +999,20 @@ export class City {
     const loader = new THREE.TextureLoader();
     loader.load('assets/tex/rooms.webp', (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
       this.material.uniforms.uRoomsTex.value = tex;
       this.material.uniforms.uHasRoomsTex.value = 1;
     }, undefined, () => { /* texture missing: keep procedural fallback */ });
+    loader.load('assets/tex/furniture.webp', (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      this.material.uniforms.uFurnitureTex.value = tex;
+      this.material.uniforms.uHasFurnTex.value = 1;
+    }, undefined, () => { /* texture missing: no furniture cards */ });
 
     // ---- Landmark: two round towers with a 13.5 m gap and a glowing bridge at 205 m ----
     {

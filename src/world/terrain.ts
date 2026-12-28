@@ -477,6 +477,8 @@ const TERRAIN_FRAG = /* glsl */ `
   uniform float uTime;
   uniform float uSnowLine;
   uniform float uMistAmount;
+  uniform sampler2D uGround;
+  uniform sampler2D uRelief;
   uniform sampler2D uSatelliteMap;
   uniform vec4 uSatelliteRect;
   ${SHADE_GLSL}
@@ -508,6 +510,27 @@ const TERRAIN_FRAG = /* glsl */ `
     return s / 0.9375;
   }
 
+  // One ground layer. p repeats every t metres, with a copy five times as large
+  // mixed in so nobody sees tiles. k: 0 grass, 1 rock, 2 loose stone, 3 snow, 4 forest floor.
+  // Returns colour in rgb and the height bump in a.
+  vec4 lay(vec2 p, float k, float t) {
+    vec2 q = p / t;
+    vec2 uv = vec2(q.x, (4.0 - k + fract(q.y)) * 0.2);
+    vec3 a = texture2D(uGround, uv).rgb;
+    vec2 q2 = p.yx / (t * 5.0) + 0.37;
+    vec2 uv2 = vec2(q2.x, (4.0 - k + fract(q2.y)) * 0.2);
+    vec3 b = texture2D(uGround, uv2).rgb;
+    vec3 m = textureLod(uGround, uv, 8.0).rgb;
+    vec3 c = a * clamp(b / max(m, vec3(0.01)), 0.45, 1.9);
+    float bump = texture2D(uRelief, uv).b * 0.7 + texture2D(uRelief, uv2).b * 0.3;
+    return vec4(c, bump);
+  }
+  // Slope of one ground layer (red = slope to the right, green = slope up).
+  vec2 rel(vec2 p, float k, float t) {
+    vec2 q = p / t;
+    return texture2D(uRelief, vec2(q.x, (4.0 - k + fract(q.y)) * 0.2)).rg * 2.0 - 1.0;
+  }
+
   void main() {
     vec3 N = normalize(vNormal);
     vec3 P = vWorldPos;
@@ -523,28 +546,23 @@ const TERRAIN_FRAG = /* glsl */ `
     float desert = smoothstep(21500.0, 24500.0, P.x) * (1.0 - smoothstep(4200.0, 5600.0, abs(P.z + 3500.0)));
     float cityArea = 1.0 - smoothstep(2700.0, 3500.0, length(P.xz - vec2(8500.0, 13500.0)));
 
-    // ---- Albedo layers -----------------------------------------------------
-    // Grass / meadow, drying out at altitude and in the desert.
-    vec3 grass = mix(vec3(0.11, 0.20, 0.075), vec3(0.27, 0.33, 0.13), n2);
-    grass = mix(grass, vec3(0.36, 0.33, 0.16), smoothstep(0.55, 0.85, n1) * 0.55);
-    vec3 dryGrass = mix(vec3(0.40, 0.34, 0.19), vec3(0.53, 0.44, 0.27), n2);
-    grass = mix(grass, dryGrass, clamp(desert * 0.9 + smoothstep(820.0, 1500.0, h) * 0.5, 0.0, 1.0));
-    grass = mix(grass, vec3(0.17, 0.19, 0.17), cityArea * 0.35);
+    // ---- Ground paint: texture splatting ------------------------------------
+    // ground.webp and relief.webp hold five squares, top to bottom:
+    // 0 grass, 1 rock, 2 loose stone, 3 snow, 4 forest floor.
+    vec2 q = P.xz;
+    float ny = N.y + (n2 - 0.5) * 0.10;
 
-    // Rock: stratified, banded by height and noise.
-    float band = sin(h * 0.021 + n1 * 12.0 + n2 * 3.0) * 0.5 + 0.5;
-    vec3 rock = mix(vec3(0.16, 0.15, 0.145), vec3(0.34, 0.30, 0.26), n2);
-    rock = mix(rock, vec3(0.27, 0.21, 0.16), band * 0.55);
-    rock *= 0.82 + 0.35 * n3;
-    vec3 redRock = mix(vec3(0.34, 0.19, 0.11), vec3(0.48, 0.30, 0.18), n2);
-    rock = mix(rock, redRock, smoothstep(0.45, 0.8, n1) * 0.32);
-
-    // Sand (coast + desert)
-    vec3 sand = mix(vec3(0.66, 0.56, 0.39), vec3(0.80, 0.70, 0.52), n2);
+    // Loose stone at the foot of the rock, sand along the coast and in the desert.
     float beach = (1.0 - smoothstep(3.0, 26.0 + n1 * 24.0, h)) * (1.0 - desert);
     float sandMask = clamp(max(beach, desert * (1.0 - smoothstep(0.10, 0.30, slope))), 0.0, 1.0);
     sandMask *= mix(0.65, 1.0, n2);
-
+    // Rock on faces steeper than about 35 degrees and on high ridges.
+    float rockMask = smoothstep(0.84, 0.72, ny);
+    rockMask = max(rockMask, smoothstep(1050.0, 1550.0, h + n1 * 280.0) * 0.52 * (0.55 + 0.45 * n2));
+    float scree = smoothstep(0.15, 0.50, rockMask + n2 * 0.2) * (1.0 - rockMask);
+    // Forest floor in sheltered places below 400 metres.
+    float forest = smoothstep(430.0, 330.0, h + (n1 - 0.5) * 120.0) * smoothstep(0.80, 0.92, N.y) * smoothstep(0.32, 0.60, n2 + n4 * 0.3);
+    forest *= (1.0 - desert) * (1.0 - cityArea) * (1.0 - rockMask);
     // Snow and ice on high, gentler ground; exposed rock stays on steep faces.
     float snowLine = uSnowLine + n1 * 260.0 - desert * 520.0;
     float snow = smoothstep(snowLine, snowLine + 240.0, h + n2 * 110.0);
@@ -552,17 +570,40 @@ const TERRAIN_FRAG = /* glsl */ `
     snow *= 0.82 + 0.18 * n3;
     float ice = smoothstep(0.46, 0.70, slope) * smoothstep(snowLine + 140.0, snowLine + 520.0, h) * 0.7;
 
-    // Rock exposure based on slope + altitude.
-    float rockMask = smoothstep(0.20 + n2 * 0.13, 0.46 + n2 * 0.12, slope);
-    rockMask = max(rockMask, smoothstep(1050.0, 1550.0, h + n1 * 280.0) * 0.52 * (0.55 + 0.45 * n2));
-    rockMask = max(rockMask, cityArea * smoothstep(0.02, 0.12, slope) * 0.0);
+    vec4 g = lay(q, 0.0, 37.0);
+    vec4 s = lay(q, 2.0, 31.0);
+    vec4 f = lay(q, 4.0, 43.0);
+    vec4 w = lay(q, 3.0, 64.0);
+    vec3 bw = pow(abs(N), vec3(5.0));
+    bw /= (bw.x + bw.y + bw.z);
+    // Rock is laid on from the side on cliffs (triplanar), so it does not stretch.
+    vec4 r = lay(vec2(q.y, P.y), 1.0, 68.0) * bw.x + lay(q, 1.0, 68.0) * bw.y + lay(vec2(P.x, P.y), 1.0, 68.0) * bw.z;
 
-    vec3 albedo = grass;
-    albedo = mix(albedo, sand, clamp(sandMask, 0.0, 1.0));
-    albedo = mix(albedo, rock, clamp(rockMask, 0.0, 1.0));
-    vec3 snowCol = mix(vec3(0.80, 0.86, 0.93), vec3(0.96, 0.97, 0.99), n3);
-    albedo = mix(albedo, snowCol, clamp(snow, 0.0, 1.0));
+    // Where two grounds meet, the higher bumps win.
+    vec3 albedo = g.rgb;
+    vec2 ng = rel(q, 0.0, 37.0) * 0.45;
+    float k;
+    k = smoothstep(0.35, 0.65, max(scree, sandMask) + (s.a - g.a) * 0.55);
+    albedo = mix(albedo, s.rgb, k);
+    ng = mix(ng, rel(q, 2.0, 31.0) * 0.8, k);
+    k = smoothstep(0.30, 0.70, forest + (f.a - 0.5) * 0.4);
+    albedo = mix(albedo, f.rgb, k);
+    ng = mix(ng, rel(q, 4.0, 43.0) * 0.9, k);
+    k = smoothstep(0.35, 0.65, rockMask + (r.a - g.a) * 0.55);
+    vec2 rx = rel(vec2(q.y, P.y), 1.0, 68.0) * 1.3 + rel(vec2(q.y, P.y), 1.0, 340.0) * 0.8;
+    vec2 ry = rel(q, 1.0, 68.0) * 1.3 + rel(q.yx, 1.0, 340.0) * 0.8;
+    vec2 rz = rel(vec2(P.x, P.y), 1.0, 68.0) * 1.3 + rel(vec2(P.y, P.x), 1.0, 340.0) * 0.8;
+    vec3 rockN = normalize(N + vec3(0.0, -rx.y, -rx.x) * bw.x + vec3(-ry.x, 0.0, ry.y) * bw.y + vec3(-rz.x, -rz.y, 0.0) * bw.z);
+    albedo = mix(albedo, r.rgb, k);
+    vec3 Nb = normalize(mix(normalize(N + vec3(-ng.x, 0.0, ng.y) * 0.7), rockN, k));
+    k = smoothstep(0.35, 0.62, snow + (w.a - 0.5) * 0.25);
+    albedo = mix(albedo, w.rgb, k);
+    Nb = normalize(mix(Nb, N, k * 0.9));
     albedo = mix(albedo, vec3(0.52, 0.68, 0.80), ice);
+
+    // Desert ground reads warmer; the city floor is dusty.
+    albedo = mix(albedo, albedo * vec3(1.28, 1.04, 0.74), desert * 0.8);
+    albedo = mix(albedo, albedo * vec3(0.62, 0.64, 0.66), cityArea * 0.5);
 
     // Surface detail stays under the terrain lighting, river and atmosphere.
     vec2 satelliteUv = vec2(
@@ -579,15 +620,19 @@ const TERRAIN_FRAG = /* glsl */ `
     // White water runs along the canyon floor (same centre line as CANYON in terrain.ts).
     // It follows the canyon from the south entry at z = 5300 to the basin at z = -17600.
     float riverCX = 8000.0 + 650.0 * sin((P.z + 4000.0) * 0.00045) + 220.0 * sin(P.z * 0.0013);
-    float riverHalf = 66.0 + 16.0 * sin(P.z * 0.004);
+    float riverHalf = 24.0 + 6.0 * sin(P.z * 0.004);
     float riverEnds = smoothstep(-17600.0, -17450.0, P.z) * (1.0 - smoothstep(5150.0, 5300.0, P.z));
-    float riverMask = (1.0 - smoothstep(riverHalf - 7.0, riverHalf + 7.0, abs(P.x - riverCX))) * riverEnds;
+    float riverDX = abs(P.x - riverCX);
+    float bankMask = (1.0 - smoothstep(riverHalf + 6.0, riverHalf + 30.0 + n2 * 8.0, riverDX)) * riverEnds;
+    bankMask *= 1.0 - smoothstep(120.0, 150.0, h);
+    albedo = mix(albedo, s.rgb * 1.05, bankMask * 0.9);
+    float riverMask = (1.0 - smoothstep(riverHalf - 5.0, riverHalf + 3.0, riverDX)) * riverEnds;
     vec3 riverCol = mix(vec3(0.045, 0.15, 0.20), vec3(0.10, 0.27, 0.34), n2);
     riverCol = mix(riverCol, vec3(0.62, 0.72, 0.78), smoothstep(0.55, 0.85, n3) * 0.35);
     albedo = mix(albedo, riverCol, riverMask);
 
     // ---- Lighting -----------------------------------------------------------
-    float ndl = max(dot(N, normalize(uSunDir)), 0.0);
+    float ndl = max(dot(Nb, normalize(uSunDir)), 0.0);
     // Moving cloud shadows; same noise field as the cloud deck.
     vec2 cp = P.xz * 0.00022 + uCloudOffset * 0.00022 + vec2(uTime * 0.000012, 0.0);
     float cloudField = fbm(cp * 2.4 + vec2(3.1, 7.7));
@@ -599,17 +644,17 @@ const TERRAIN_FRAG = /* glsl */ `
 
     // Simple bounce/sky ambient, stronger on upward faces. In shade the cool
     // sky light keeps the rock, snow and grass detail visible.
-    vec3 ambient = uAmbient * (0.55 + 0.45 * N.y) * mix(1.25, 1.0, shadeV);
+    vec3 ambient = uAmbient * (0.55 + 0.45 * Nb.y) * mix(1.25, 1.0, shadeV);
     vec3 lit = albedo * (ambient + uSunColor * ndl * sunVis * shadeV);
     // Slight specular glint on snow and ice.
     vec3 V = normalize(cameraPosition - P);
     vec3 H = normalize(V + normalize(uSunDir));
-    float spec = pow(max(dot(N, H), 0.0), 48.0) * (snow * 0.35 + ice * 0.55 + 0.02) * sunVis;
+    float spec = pow(max(dot(Nb, H), 0.0), 48.0) * (snow * 0.35 + ice * 0.55 + 0.02) * sunVis;
     lit += uSunColor * spec;
     // River sheen: sky reflection at grazing angles and a sharp sun glint on the water.
-    float waterFresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    float waterFresnel = pow(1.0 - max(dot(Nb, V), 0.0), 3.0);
     lit = mix(lit, mix(lit, uSkyZenith * 0.9 + uAmbient * 0.5, 0.35 + 0.55 * waterFresnel), riverMask * 0.6);
-    lit += uSunColor * pow(max(dot(N, H), 0.0), 120.0) * riverMask * 1.6 * sunVis * shadeV;
+    lit += uSunColor * pow(max(dot(Nb, H), 0.0), 120.0) * riverMask * 1.6 * sunVis * shadeV;
 
     // ---- White mist near the ground (from mistAt) --------------------------
     float agl = max(P.y - groundY, 0.0);
@@ -642,10 +687,121 @@ export function createTerrainMaterial(): THREE.ShaderMaterial {
       uShadeTex: { value: null },
       uShadeRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       uShadeStrength: { value: 1 },
+      uGround: { value: PLACEHOLDER_GROUND },
+      uRelief: { value: PLACEHOLDER_RELIEF },
     },
     vertexShader: TERRAIN_VERT,
     fragmentShader: TERRAIN_FRAG,
   });
+}
+
+// One-pixel stand-ins until the real ground pictures have loaded.
+const PLACEHOLDER_GROUND = new THREE.DataTexture(new Uint8Array([112, 118, 96, 255]), 1, 1);
+PLACEHOLDER_GROUND.needsUpdate = true;
+const PLACEHOLDER_RELIEF = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+PLACEHOLDER_RELIEF.needsUpdate = true;
+
+// ============================================================================
+// PINE FOREST
+// ============================================================================
+
+const PINE_BLOCK = 300;
+const PINE_KEEP = 1350;
+
+const PINE_VERT = /* glsl */ `
+  attribute vec3 color;
+  varying vec3 vColor;
+  varying vec3 vNormalW;
+  void main() {
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vNormalW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+    vColor = color;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const PINE_FRAG = /* glsl */ `
+  precision highp float;
+  uniform vec3 uSunDir;
+  uniform vec3 uSunColor;
+  uniform vec3 uAmbient;
+  varying vec3 vColor;
+  varying vec3 vNormalW;
+  void main() {
+    vec3 N = normalize(vNormalW);
+    if (!gl_FrontFacing) N = -N;
+    float ndl = max(dot(N, normalize(uSunDir)), 0.0);
+    vec3 col = vColor * (uAmbient * (0.60 + 0.40 * N.y) + uSunColor * (0.22 + 0.78 * ndl));
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Simple pine: a short trunk and three open cones. One unit is one tree height. */
+function makePineGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const paint = (g: THREE.BufferGeometry, c: [number, number, number]): THREE.BufferGeometry => {
+    const n = g.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set(c, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+  };
+  const trunk = paint(new THREE.CylinderGeometry(0.022, 0.034, 0.30, 4, 1, true).toNonIndexed(), [0.085, 0.055, 0.032]);
+  trunk.translate(0, 0.15, 0);
+  parts.push(trunk);
+  const tiers: [number, number, number, [number, number, number]][] = [
+    [0.235, 0.46, 0.10, [0.030, 0.072, 0.026]],
+    [0.195, 0.42, 0.36, [0.038, 0.086, 0.032]],
+    [0.150, 0.36, 0.62, [0.050, 0.104, 0.038]],
+  ];
+  for (const [r, hgt, y, col] of tiers) {
+    const c = paint(new THREE.ConeGeometry(r, hgt, 6, 1, true).toNonIndexed(), col);
+    c.translate(0, y + hgt / 2, 0);
+    parts.push(c);
+  }
+  let total = 0;
+  for (const p of parts) total += p.attributes.position.count;
+  const pos = new Float32Array(total * 3);
+  const nor = new Float32Array(total * 3);
+  const col = new Float32Array(total * 3);
+  let off = 0;
+  for (const p of parts) {
+    pos.set(p.attributes.position.array as Float32Array, off * 3);
+    nor.set(p.attributes.normal.array as Float32Array, off * 3);
+    col.set(p.attributes.color.array as Float32Array, off * 3);
+    off += p.attributes.position.count;
+    p.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+
+/**
+ * Chance that a pine stands at (x, z). Pines grow on forest floor: gentle ground
+ * below 400 m, away from the city, the desert and the canyon slot.
+ */
+export function pineSpot(x: number, z: number): number {
+  if (x > 19500) return 0; // desert
+  if (Math.hypot(x - CITY.x, z - CITY.z) < CITY.radius + 850) return 0; // city
+  if (x > CANYON.xMin && x < CANYON.xMax && z > CANYON.zMin && z < CANYON.zMax) {
+    // Keep out of the canyon slot, its walls and its river.
+    if (Math.abs(x - corridorCenterX(CANYON, z)) < corridorHalfWidth(CANYON, z) + 150) return 0;
+  }
+  const h = terrainHeight(x, z);
+  if (h < 8 || h > 430) return 0;
+  const n = valueNoise(x * 0.0035, z * 0.0035, 7) * 0.65 + valueNoise(x * 0.014, z * 0.014, 11) * 0.35;
+  if (n < 0.44) return 0;
+  const e = 6;
+  const dx = terrainHeight(x + e, z) - terrainHeight(x - e, z);
+  const dz = terrainHeight(x, z + e) - terrainHeight(x, z - e);
+  const ny = 1 / Math.hypot(dx / (2 * e), dz / (2 * e), 1);
+  if (ny < 0.85) return 0;
+  return Math.min(0.85, (n - 0.40) * 1.7) * smoothstep(0.85, 0.93, ny);
 }
 
 // ============================================================================
@@ -684,6 +840,9 @@ export class Terrain {
   readonly levels: ClipLevel[] = [];
   private scene: THREE.Scene;
   private pending = new Set<string>();
+  private pineMat: THREE.ShaderMaterial;
+  private pineGeo: THREE.BufferGeometry;
+  private pineBlocks = new Map<string, THREE.InstancedMesh>();
   private buildQueue: TerrainBlockJob[] = [];
   private buildScheduled = false;
   private buildBudget = 2;
@@ -702,6 +861,35 @@ export class Terrain {
     const params = qualityParams(quality);
     this.material = createTerrainMaterial();
     this.baseSpacing = params.baseSpacing;
+
+    // Ground and bump pictures for the splatting shader.
+    const texLoader = new THREE.TextureLoader();
+    texLoader.load('assets/tex/ground.webp', (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 8;
+      this.material.uniforms.uGround.value = tex;
+    }, undefined, () => { /* missing picture: keep the stand-in */ });
+    texLoader.load('assets/tex/relief.webp', (tex) => {
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 8;
+      this.material.uniforms.uRelief.value = tex;
+    }, undefined, () => { /* missing picture: keep the stand-in */ });
+
+    // Pines share the sun and ambient uniforms with the land.
+    this.pineGeo = makePineGeometry();
+    this.pineMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: this.material.uniforms.uSunDir,
+        uSunColor: this.material.uniforms.uSunColor,
+        uAmbient: this.material.uniforms.uAmbient,
+      },
+      vertexShader: PINE_VERT,
+      fragmentShader: PINE_FRAG,
+      side: THREE.DoubleSide,
+    });
+    // Vertex spacings: base * 2^level.
     // Keep block footprints fixed while refining distant rings to preserve ridgelines.
     for (let l = 0; l < params.levels; l++) {
       const blockSize = this.baseSpacing * Math.pow(2, l) * 12;
@@ -857,6 +1045,108 @@ export class Terrain {
     this.buildQueue.sort((a, b) => a.level - b.level || a.dist - b.dist);
     this.buildBudget = Math.max(1, Math.min(3, Math.floor(budget)));
     this.scheduleBuilds();
+    // Plant a few pine blocks near the aircraft each frame.
+    this.updatePines(x, z, 3);
+  }
+
+  /** Stream pine blocks around the aircraft: build those near, drop those far. */
+  private updatePines(x: number, z: number, budget: number): void {
+    const cbx = Math.floor(x / PINE_BLOCK);
+    const cbz = Math.floor(z / PINE_BLOCK);
+    const R = Math.ceil(PINE_KEEP / PINE_BLOCK);
+    for (const [key, mesh] of this.pineBlocks) {
+      const [bx, bz] = key.split(',').map(Number);
+      if (Math.abs(bx - cbx) > R || Math.abs(bz - cbz) > R) {
+        this.group.remove(mesh);
+        mesh.dispose();
+        this.pineBlocks.delete(key);
+      }
+    }
+    const todo: { bx: number; bz: number; d: number }[] = [];
+    for (let oz = -R; oz <= R; oz++) {
+      for (let ox = -R; ox <= R; ox++) {
+        const bx = cbx + ox;
+        const bz = cbz + oz;
+        const cx = (bx + 0.5) * PINE_BLOCK;
+        const cz = (bz + 0.5) * PINE_BLOCK;
+        const d = Math.hypot(cx - x, cz - z);
+        if (d > PINE_KEEP) continue;
+        const key = `${bx},${bz}`;
+        if (!this.pineBlocks.has(key)) todo.push({ bx, bz, d });
+      }
+    }
+    todo.sort((a, b) => a.d - b.d);
+    const count = Math.min(todo.length, budget);
+    for (let i = 0; i < count; i++) {
+      const t = todo[i];
+      const mesh = this.buildPineBlock(t.bx, t.bz);
+      if (mesh) {
+        this.group.add(mesh);
+        this.pineBlocks.set(`${t.bx},${t.bz}`, mesh);
+      }
+    }
+  }
+
+  private buildPineBlock(bx: number, bz: number): THREE.InstancedMesh | null {
+    const x0 = bx * PINE_BLOCK;
+    const z0 = bz * PINE_BLOCK;
+    const step = 7.5;
+    const n = Math.round(PINE_BLOCK / step);
+    // Small fixed-seed generator, so the same block always holds the same trees.
+    let s = (Math.imul(bx, 73856093) ^ Math.imul(bz, 19349663) ^ 0x9e3779b9) >>> 0;
+    const rnd = (): number => {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const zs: number[] = [];
+    const rot: number[] = [];
+    const scaleW: number[] = [];
+    const scaleH: number[] = [];
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const x = x0 + (i + rnd()) * step;
+        const z = z0 + (j + rnd()) * step;
+        const r1 = rnd();
+        const r2 = rnd();
+        const r3 = rnd();
+        const p = pineSpot(x, z);
+        if (p <= 0 || r1 > p) continue;
+        const y = terrainHeight(x, z);
+        const shrink = 1 - 0.35 * clamp((y - 250) / 180, 0, 1);
+        const hgt = (9 + r2 * 11) * shrink;
+        xs.push(x);
+        ys.push(y - 0.4);
+        zs.push(z);
+        rot.push(r3 * 6.2832);
+        scaleW.push(hgt * (0.72 + 0.35 * r2));
+        scaleH.push(hgt);
+      }
+    }
+    const countTrees = xs.length;
+    if (countTrees === 0) return null;
+    const mesh = new THREE.InstancedMesh(this.pineGeo, this.pineMat, countTrees);
+    mesh.name = `pines-${bx}-${bz}`;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    const m = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < countTrees; i++) {
+      pos.set(xs[i], ys[i], zs[i]);
+      quat.setFromAxisAngle(up, rot[i]);
+      scl.set(scaleW[i], scaleH[i], scaleW[i]);
+      m.compose(pos, quat, scl);
+      mesh.setMatrixAt(i, m);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    return mesh;
   }
 
   private scheduleBuilds(): void {
@@ -920,6 +1210,8 @@ export class Terrain {
         }
       }
     }
+    // A first ring of pines near the start point; the rest stream in as you fly.
+    this.updatePines(x, z, 6);
   }
 
   /** Number of terrain triangles currently resident (for debug / performance UI). */
@@ -946,11 +1238,18 @@ export class Terrain {
       }
       level.blocks.clear();
     }
+    for (const mesh of this.pineBlocks.values()) {
+      this.group.remove(mesh);
+      mesh.dispose();
+    }
+    this.pineBlocks.clear();
   }
 
   dispose(): void {
     this.disposed = true;
     this.clearBlocks();
+    this.pineGeo.dispose();
+    this.pineMat.dispose();
     this.scene.remove(this.group);
     this.material.dispose();
   }
