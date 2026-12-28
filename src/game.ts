@@ -17,10 +17,10 @@ import { City } from './world/city';
 import { ENV_PRESETS, SkySystem } from './world/sky';
 import { duskAt } from './world/atmosphere';
 import { MountainForest } from './world/forest';
-import { loadGeographicTerrain } from './world/geodata';
+import { loadGeographicTerrain, loadSatelliteMap } from './world/geodata';
 import { GeographicFeatureStream } from './world/geofeatures';
 import { SunShade } from './world/sunshade';
-import { buildErosion, createOcean, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
+import { buildErosion, createOcean, setCorridorTerrainEnabled, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
 
 export interface GameCallbacks {
   onMissionStart?: () => void;
@@ -65,6 +65,7 @@ export class Game implements MissionHost {
   readonly hud: HUD;
   readonly input: Input;
   terrain!: Terrain;
+  private satelliteMap: Awaited<ReturnType<typeof loadSatelliteMap>> | null = null;
   city!: City;
   geographicFeatures: GeographicFeatureStream | null = null;
   forest: MountainForest | null = null;
@@ -214,9 +215,10 @@ export class Game implements MissionHost {
   // ==========================================================================
 
   async initWorld(progress: (status: string, pct: number) => void): Promise<void> {
-    progress('LOADING COX’S BAZAR–CHATTOGRAM TERRAIN DATA', 5);
+    progress('LOADING COX’S BAZAR–CHATTOGRAM TERRAIN & SENTINEL-2 SURFACE DATA', 5);
     await nextFrame();
-    await loadGeographicTerrain();
+    const [, satelliteMap] = await Promise.all([loadGeographicTerrain(), loadSatelliteMap(this.renderer.capabilities.maxTextureSize)]);
+    this.satelliteMap = satelliteMap;
     const qp = qualityParams(this.quality);
     progress('CUTTING RIVER CHANNELS · HYDRAULIC EROSION', 14);
     await nextFrame();
@@ -249,6 +251,10 @@ export class Game implements MissionHost {
     if (this.terrain) {
       this.sky.applyTo(this.terrain.material.uniforms);
       this.bindShade(this.terrain.material.uniforms);
+      if (this.satelliteMap) {
+        this.terrain.material.uniforms.uSatelliteMap.value = this.satelliteMap.texture;
+        (this.terrain.material.uniforms.uSatelliteRect.value as THREE.Vector4).copy(this.satelliteMap.worldRect);
+      }
     }
     this.sky.applyTo(this.ocean.material.uniforms);
     this.bindShade(this.ocean.material.uniforms);
@@ -592,6 +598,7 @@ export class Game implements MissionHost {
     this.difficulty = opts.difficulty ?? 'veteran';
     this.score = 0;
     const loc = def.kind === 'free' ? opts.freeLocation ?? FREE_LOCATIONS[0] : undefined;
+    if (setCorridorTerrainEnabled(loc?.id === 'canyon')) this.terrain.clearBlocks();
     // Free Flight is one map with one sky; missions keep their own time of day.
     const envKey = def.kind === 'free' ? 'world' : def.env;
     this.setEnvironment(envKey);
@@ -1625,7 +1632,13 @@ export class Game implements MissionHost {
       case 2: {
         const speedStretch = clamp((p.speed - 90) * 0.018, 0, 7.5) + p.afterburnerLevel * 3;
         desired.set(spec.chase.x, spec.chase.y, spec.chase.z + speedStretch).applyQuaternion(p.quaternion).add(p.position);
-        lookTarget.copy(p.position).addScaledVector(fwd, 46).addScaledVector(acUp, 1.4);
+        const agl = Math.max(0, p.position.y - terrainHeight(p.position.x, p.position.z));
+        const terrainFocus = clamp(agl, 0, 1200);
+        lookTarget
+          .copy(p.position)
+          .addScaledVector(fwd, 46 + terrainFocus * 0.12)
+          .addScaledVector(acUp, 1.4);
+        lookTarget.y -= clamp(8 + terrainFocus * 0.035, 8, 50);
         up.copy(this.flightCameraUp(0.25, this.cameraUp));
         smooth = 10;
         fov = 62 + clamp((p.speed - 110) * 0.018, 0, 8) + p.afterburnerLevel * 3.5;

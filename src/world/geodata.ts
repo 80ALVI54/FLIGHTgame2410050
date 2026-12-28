@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { CORRIDOR_BOUNDS, GEOGRAPHIC_ORIGIN, worldToGeographic } from './georeference';
 
 interface ElevationMetadata {
@@ -17,9 +18,25 @@ interface ElevationMetadata {
   compression: string;
 }
 
+interface SatelliteMapMetadata {
+  version: number;
+  sourceLayer: string;
+  license: string;
+  image: string;
+  imageWidth: number;
+  imageHeight: number;
+  worldRect: {
+    minX: number;
+    minZ: number;
+    width: number;
+    height: number;
+  };
+}
+
 let metadata: ElevationMetadata | null = null;
 let heights: Int16Array | null = null;
 let loading: Promise<void> | null = null;
+let satelliteMapLoading: Promise<{ texture: THREE.Texture; worldRect: THREE.Vector4 }> | null = null;
 
 export function corridorAssetUrl(path: string): string {
   return `${import.meta.env.BASE_URL}data/corridor/${path}`;
@@ -69,6 +86,65 @@ export function loadGeographicTerrain(): Promise<void> {
     throw error;
   });
   return loading;
+}
+
+export function loadSatelliteMap(maxTextureSize = 8192): Promise<{ texture: THREE.Texture; worldRect: THREE.Vector4 }> {
+  if (satelliteMapLoading) return satelliteMapLoading;
+  satelliteMapLoading = (async () => {
+    if (!Number.isInteger(maxTextureSize) || maxTextureSize < 1) {
+      throw new RangeError(`Invalid GPU maximum texture size: ${maxTextureSize}.`);
+    }
+    const response = await fetch(corridorAssetUrl('satellite.json'));
+    if (!response.ok) throw new Error(`Failed to load satellite imagery metadata (${response.status} ${response.statusText}).`);
+    const data = (await response.json()) as SatelliteMapMetadata;
+    const { minX, minZ, width, height } = data.worldRect;
+    if (
+      data.version !== 1 ||
+      data.sourceLayer !== 's2cloudless-2025_3857' ||
+      data.license !== 'CC BY-NC-SA 4.0' ||
+      data.image !== 'satellite.jpg' ||
+      !Number.isInteger(data.imageWidth) ||
+      !Number.isInteger(data.imageHeight) ||
+      data.imageWidth <= 0 ||
+      data.imageHeight <= 0 ||
+      ![minX, minZ, width, height].every(Number.isFinite) ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      throw new Error('Satellite imagery metadata is incompatible with this game build.');
+    }
+    let texture = await new THREE.TextureLoader().loadAsync(corridorAssetUrl(data.image));
+    if (texture.image.width !== data.imageWidth || texture.image.height !== data.imageHeight) {
+      texture.dispose();
+      throw new Error('Satellite imagery dimensions do not match the corridor metadata.');
+    }
+    if (texture.image.width > maxTextureSize || texture.image.height > maxTextureSize) {
+      const scale = maxTextureSize / Math.max(texture.image.width, texture.image.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(texture.image.width * scale));
+      canvas.height = Math.max(1, Math.floor(texture.image.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) {
+        texture.dispose();
+        throw new Error('Could not create a canvas to fit satellite imagery to this GPU.');
+      }
+      context.drawImage(texture.image, 0, 0, canvas.width, canvas.height);
+      texture.dispose();
+      texture = new THREE.CanvasTexture(canvas);
+    }
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.ClampToEdgeWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+    return { texture, worldRect: new THREE.Vector4(minX, minZ, width, height) };
+  })().catch((error: unknown) => {
+    satelliteMapLoading = null;
+    throw error;
+  });
+  return satelliteMapLoading;
 }
 
 export function sampleGeographicHeight(x: number, z: number): number | null {

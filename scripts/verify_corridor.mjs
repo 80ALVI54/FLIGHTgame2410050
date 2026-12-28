@@ -32,7 +32,33 @@ try {
     const game = api.game;
     const { worldToGeographic } = await import('/src/world/georeference.ts');
     const { terrainHeight } = await import('/src/world/terrain.ts');
+    const satelliteResponse = await fetch('/data/corridor/satellite.json');
+    if (!satelliteResponse.ok) throw new Error(`Satellite metadata unavailable: ${satelliteResponse.status}`);
+    const satelliteMetadata = await satelliteResponse.json();
+    const satelliteTexture = game.terrain.material.uniforms.uSatelliteMap.value;
+    const satelliteRect = game.terrain.material.uniforms.uSatelliteRect.value;
+    if (
+      satelliteMetadata.license !== 'CC BY-NC-SA 4.0' ||
+      !satelliteTexture?.image ||
+      satelliteMetadata.imageWidth <= 0 ||
+      satelliteMetadata.imageHeight <= 0 ||
+      satelliteTexture.image.width > game.renderer.capabilities.maxTextureSize ||
+      satelliteTexture.image.height > game.renderer.capabilities.maxTextureSize ||
+      satelliteTexture.colorSpace !== 'srgb' ||
+      satelliteRect.z <= 0 ||
+      satelliteRect.w <= 0
+    ) {
+      throw new Error('The georeferenced satellite atlas is not loaded correctly.');
+    }
     const locations = new Map(api.debugLocations.map((location) => [location.id, location]));
+    const carrierStart = locations.get('carrier');
+    if (!carrierStart) throw new Error('Missing carrier Free Flight location.');
+    const { CARRIER_POS } = await import('/src/world/carrier.ts');
+    const carrierElevation = terrainHeight(CARRIER_POS.x, CARRIER_POS.z);
+    const carrierStartElevation = terrainHeight(carrierStart.x, carrierStart.z);
+    if (carrierElevation > 0.5 || carrierStartElevation > 0.5) {
+      throw new Error(`Carrier launch is not over open water (${carrierElevation} m ship, ${carrierStartElevation} m start).`);
+    }
     const anchor = worldToGeographic(8500, 13500);
     if (Math.abs(anchor.longitude - 91.8344348) > 1e-6 || Math.abs(anchor.latitude - 22.333778) > 1e-6) {
       throw new Error(`Chattogram map anchor is misaligned: ${anchor.longitude}, ${anchor.latitude}`);
@@ -99,6 +125,14 @@ try {
     }
 
     const city = locations.get('city');
+    const canyon = locations.get('canyon');
+    if (!canyon) throw new Error('Missing Canyon River Free Flight location.');
+    api.debugStart('free', { aircraft: 'fa18e', freeLocation: canyon });
+    const canyonHeight = terrainHeight(8500, -5000);
+    if (canyonHeight < 1000) throw new Error(`Canyon set-piece terrain was not enabled (${canyonHeight} m).`);
+    api.debugStart('free', { aircraft: 'fa18e', freeLocation: city });
+    const mappedCityNorthHeight = terrainHeight(8500, -5000);
+    if (mappedCityNorthHeight > 50) throw new Error(`Synthetic canyon terrain leaked into Free Flight (${mappedCityNorthHeight} m).`);
     api.debugStart('free', { aircraft: 'fa18e', freeLocation: city });
     game.geographicFeatures.update(city.x, city.z);
     const deadline = Date.now() + 30_000;
@@ -114,8 +148,18 @@ try {
     if (game.geographicFeatures.loadedChunkCount() === 0) throw new Error('No OSM map chunks streamed near Chattogram.');
     if (game.terrain.blockCount() === 0) throw new Error('No terrain clipmap blocks were built.');
     return {
+      satelliteAtlas: {
+        sourceLayer: satelliteMetadata.sourceLayer,
+        sourceDimensions: [satelliteMetadata.imageWidth, satelliteMetadata.imageHeight],
+        gpuDimensions: [satelliteTexture.image.width, satelliteTexture.image.height],
+        maxTextureSize: game.renderer.capabilities.maxTextureSize,
+        colorSpace: satelliteTexture.colorSpace,
+        worldRect: satelliteRect.toArray(),
+      },
       geographicSites,
       collision,
+      carrierWater: { shipElevation: carrierElevation, startElevation: carrierStartElevation },
+      corridorIsolation: { canyonHeight, mappedCityNorthHeight },
       seamError,
       loadedMapTiles: game.geographicFeatures.loadedChunkCount(),
       loadingMapTiles: game.geographicFeatures.loadingChunkCount(),

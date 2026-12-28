@@ -185,6 +185,35 @@ Bottleneck findings:
 - Data attribution is shown in-game. OSM data is © OpenStreetMap contributors
   under the ODbL; Copernicus GLO-30 is identified as the elevation source.
 - Offline derivation: `python3 scripts/prepare_corridor_data.py`. It requires
-  Pillow and NumPy and refuses to overwrite existing output. Satellite imagery
-  is not part of this phase. `npm run verify:corridor` checks geographic
-  alignment, terrain heights, launch clearance, clipmap seams and map streaming.
+  Pillow and NumPy and refuses to overwrite existing output. `npm run
+  verify:corridor` checks geographic alignment, terrain heights, launch
+  clearance, clipmap seams and map streaming.
+
+## 11. Sentinel-2 surface detail and water/forest polish
+
+- Added a 2025 EOX Sentinel-2 cloudless mosaic for the same 91.4–92.5°E,
+  21.1–22.7°N corridor. The 1,040 zoom-13 tiles are warped into a 4096 × 6345
+  WGS84 / UTM zone 46N atlas, aligned to the existing terrain coordinates and
+  sampled as terrain albedo. The atlas retains the elevation-driven terrain,
+  sun/shade, river, mist and aerial-perspective shading. Its effective atlas
+  texel size is about 28 m; it provides real land-use/coastline context without
+  requiring hundreds of megabytes of high-resolution imagery. The runtime
+  downsamples the atlas when a GPU's maximum texture size is smaller.
+- Source: EOX Sentinel-2 cloudless 2025, containing modified Copernicus
+  Sentinel data 2025. The mosaic is **CC BY-NC-SA 4.0**; reuse and
+  redistribution must follow its non-commercial and share-alike terms. The
+  in-game attribution links to the source and license. The preparation script
+  checks current WMTS metadata and license, caps individual tiles and total
+  download/storage, preserves cached source tiles, and refuses to replace
+  existing output unless `--rebuild-atlas` is passed.
+- The world forest now uses broadleaf crowns, visible trunks and branches
+  rather than stacked conifer cones. Ocean normals use longer, lower-amplitude
+  wave bands with stronger distance attenuation; specular glints and foam are
+  reduced to avoid silver aliasing. The shared world preset uses less ground
+  mist and lower base exposure; dusk still receives exactly twice the valley
+  exposure.
+- The production asset is about 10 MB. In the headless SwiftShader visual
+  captures, frame rate ranged from 4.7 to 7.1 FPS; this software-rendered
+  measurement is not representative of a hardware GPU. `npm run
+  verify:corridor` also confirms that the atlas texture and UTM bounds load
+  alongside the existing terrain, streaming, collision and carrier tests.

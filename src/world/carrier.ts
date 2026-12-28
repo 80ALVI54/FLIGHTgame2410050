@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createAircraftModel } from '../aircraft/models';
 import { AIRCRAFT_SPECS } from '../aircraft/specs';
 
-export const CARRIER_POS = new THREE.Vector3(-30000, 0, 0);
+export const CARRIER_POS = new THREE.Vector3(-34800, 0, 0);
 export const CARRIER_DECK_Y = 22;
 export const CATAPULT_LOCAL = { x: -6, z: 50 };
 export const HANGAR_START_LOCAL = { x: 0, y: CARRIER_DECK_Y + 1.72, z: 158 };

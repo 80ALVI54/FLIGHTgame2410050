@@ -5,7 +5,7 @@ import type { SunShade } from './sunshade';
 
 const CHUNK_SIZE = 760;
 const CHUNK_RADIUS = 2;
-const TREE_SPACING = 24;
+const TREE_SPACING = 18;
 const TREES_PER_FRAME = 2;
 
 interface TreeInstance {
@@ -18,12 +18,39 @@ interface TreeInstance {
   tint: number;
 }
 
+function createCanopyGeometry(sx: number, sy: number, sz: number, seed: number): THREE.BufferGeometry {
+  const geometry = new THREE.SphereGeometry(1, 12, 8);
+  const position = geometry.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const variation =
+      1 +
+      0.08 * Math.sin(x * 13 + y * 9 + seed) * Math.cos(z * 11 - y * 7 + seed * 1.7) +
+      0.035 * Math.sin(z * 19 + x * 5 - seed * 0.6);
+    position.setXYZ(i, x * sx * variation, y * sy * variation, z * sz * variation);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function createTreeGeometry(): THREE.BufferGeometry {
   const parts = [
-    { geometry: new THREE.CylinderGeometry(0.18, 0.36, 5.2, 6), y: 2.6, color: new THREE.Color(0x59412b) },
-    { geometry: new THREE.ConeGeometry(3.7, 7.4, 7), y: 5.1, color: new THREE.Color(0x2d6240) },
-    { geometry: new THREE.ConeGeometry(2.9, 7.1, 7), y: 8.4, color: new THREE.Color(0x347549) },
-    { geometry: new THREE.ConeGeometry(1.95, 5.5, 7), y: 11.4, color: new THREE.Color(0x3d8050) },
+    { geometry: new THREE.CylinderGeometry(0.15, 0.38, 8.4, 8), x: 0, y: 4.2, z: 0, color: new THREE.Color(0x59412b) },
+    { geometry: new THREE.CylinderGeometry(0.08, 0.14, 4.8, 6), x: -0.8, y: 7.1, z: 0, color: new THREE.Color(0x59412b), rz: -0.68 },
+    { geometry: new THREE.CylinderGeometry(0.08, 0.14, 4.8, 6), x: 0.8, y: 7.3, z: 0, color: new THREE.Color(0x59412b), rz: 0.68 },
+    { geometry: new THREE.CylinderGeometry(0.06, 0.12, 3.8, 6), x: 0.1, y: 8.8, z: 0.4, color: new THREE.Color(0x59412b), rz: 0.2 },
+    ...[
+      { x: 0, y: 10, z: 0, sx: 3.25, sy: 4.2, sz: 3.05, color: 0x235d38 },
+      { x: -2.1, y: 8.6, z: 0.4, sx: 2.7, sy: 3.1, sz: 2.8, color: 0x2d7043 },
+      { x: 2.15, y: 9.1, z: -0.65, sx: 2.8, sy: 3.35, sz: 2.6, color: 0x3b7a48 },
+      { x: 0.25, y: 11.9, z: 0.65, sx: 2.65, sy: 3.2, sz: 2.55, color: 0x347549 },
+      { x: -0.55, y: 7.4, z: -1.35, sx: 2.2, sy: 2.55, sz: 2.25, color: 0x27643d },
+    ].map(({ x, y, z, sx, sy, sz, color }, index) => {
+      const geometry = createCanopyGeometry(sx, sy, sz, index + 1);
+      return { geometry, x, y, z, color: new THREE.Color(color) };
+    }),
   ];
   const positions: number[] = [];
   const normals: number[] = [];
@@ -32,14 +59,20 @@ function createTreeGeometry(): THREE.BufferGeometry {
 
   for (const part of parts) {
     const geometry = part.geometry;
-    geometry.translate(0, part.y, 0);
+    if ('rz' in part && part.rz !== undefined) geometry.rotateZ(part.rz);
+    geometry.translate(part.x, part.y, part.z);
     const position = geometry.getAttribute('position');
     const normal = geometry.getAttribute('normal');
     const start = positions.length / 3;
+    const canopy = geometry.type === 'SphereGeometry';
     for (let i = 0; i < position.count; i++) {
-      positions.push(position.getX(i), position.getY(i), position.getZ(i));
+      const x = position.getX(i);
+      const y = position.getY(i);
+      const z = position.getZ(i);
+      positions.push(x, y, z);
       normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
-      colors.push(part.color.r, part.color.g, part.color.b);
+      const leafTone = canopy ? 0.86 + 0.18 * (0.5 + 0.5 * Math.sin(x * 13 + y * 9 + z * 17)) : 1;
+      colors.push(part.color.r * leafTone, part.color.g * leafTone, part.color.b * leafTone);
     }
     const index = geometry.getIndex();
     for (let i = 0; i < (index?.count ?? position.count); i++) {
@@ -57,7 +90,7 @@ function createTreeGeometry(): THREE.BufferGeometry {
   return combined;
 }
 
-/** Streams low-poly, shaded evergreen stands around the active flight area. */
+/** Streams low-poly, shaded broadleaf stands around the active flight area. */
 export class MountainForest {
   readonly group = new THREE.Group();
   private readonly geometry = createTreeGeometry();
@@ -119,14 +152,14 @@ export class MountainForest {
 
     for (let iz = 0; iz < cells; iz++) {
       for (let ix = 0; ix < cells; ix++) {
-        if (rng.next() > 0.76) continue;
         const x = x0 + (ix + rng.next()) * spacing;
         const z = z0 + (iz + rng.next()) * spacing;
         if (Math.hypot(x - CITY.x, z - CITY.z) < CITY.radius + 850) continue;
         if (x > 22500 && Math.abs(z + 3500) < 5200) continue;
 
         const y = terrainHeight(x, z);
-        if (y < 80 || y > 1880) continue;
+        const lowland = y < 80;
+        if (y < 2.5 || y > 1880 || rng.next() > (lowland ? 0.62 : 0.8)) continue;
         if (terrainNormal(x, z, this.normal).y < 0.72) continue;
         trees.push({
           x,
