@@ -20,7 +20,7 @@ import { MountainForest } from './world/forest';
 import { loadGeographicTerrain, loadSatelliteMap } from './world/geodata';
 import { GeographicFeatureStream } from './world/geofeatures';
 import { SunShade } from './world/sunshade';
-import { buildErosion, createOcean, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
+import { buildErosion, createOcean, setCorridorTerrainEnabled, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
 
 export interface GameCallbacks {
   onMissionStart?: () => void;
@@ -598,6 +598,7 @@ export class Game implements MissionHost {
     this.difficulty = opts.difficulty ?? 'veteran';
     this.score = 0;
     const loc = def.kind === 'free' ? opts.freeLocation ?? FREE_LOCATIONS[0] : undefined;
+    if (setCorridorTerrainEnabled(loc?.id === 'canyon')) this.terrain.clearBlocks();
     // Free Flight is one map with one sky; missions keep their own time of day.
     const envKey = def.kind === 'free' ? 'world' : def.env;
     this.setEnvironment(envKey);
@@ -1631,7 +1632,13 @@ export class Game implements MissionHost {
       case 2: {
         const speedStretch = clamp((p.speed - 90) * 0.018, 0, 7.5) + p.afterburnerLevel * 3;
         desired.set(spec.chase.x, spec.chase.y, spec.chase.z + speedStretch).applyQuaternion(p.quaternion).add(p.position);
-        lookTarget.copy(p.position).addScaledVector(fwd, 46).addScaledVector(acUp, 1.4);
+        const agl = Math.max(0, p.position.y - terrainHeight(p.position.x, p.position.z));
+        const terrainFocus = clamp(agl, 0, 1200);
+        lookTarget
+          .copy(p.position)
+          .addScaledVector(fwd, 46 + terrainFocus * 0.12)
+          .addScaledVector(acUp, 1.4);
+        lookTarget.y -= clamp(8 + terrainFocus * 0.035, 8, 50);
         up.copy(this.flightCameraUp(0.25, this.cameraUp));
         smooth = 10;
         fov = 62 + clamp((p.speed - 110) * 0.018, 0, 8) + p.afterburnerLevel * 3.5;

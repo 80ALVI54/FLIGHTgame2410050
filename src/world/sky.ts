@@ -34,7 +34,7 @@ export const ENV_PRESETS: Record<string, EnvPreset> = {
   freeOcean: { sunElevation: 17, sunAzimuth: 95, fogDensity: 0.00006, cloudCoverage: 0.36, cloudBase: 2800, cloudWind: 8, godRays: 0.4, snowLine: 1500, mist: 0.35, shade: 1 },
   freeDesert: { sunElevation: 36, sunAzimuth: 210, fogDensity: 0.00004, cloudCoverage: 0.2, cloudBase: 4600, cloudWind: 11, godRays: 0.2, snowLine: 1700, mist: 0.2, shade: 1 },
   // The one Free Flight map: low golden sun; the dusk builds up near the city.
-  world: { sunElevation: 16, sunAzimuth: 130, fogDensity: 0.00005, cloudCoverage: 0.38, cloudBase: 3800, cloudWind: 10, godRays: 0.75, snowLine: 2080, exposure: 0.72, mist: 0.36, shade: 1, dusk: 1 },
+  world: { sunElevation: 26, sunAzimuth: 130, fogDensity: 0.00005, cloudCoverage: 0.28, cloudBase: 3800, cloudWind: 10, godRays: 0.12, snowLine: 2080, exposure: 0.86, mist: 0.10, shade: 1, dusk: 1 },
   menu: { sunElevation: 13, sunAzimuth: 246, fogDensity: 0.000044, cloudCoverage: 0.46, cloudBase: 3600, cloudWind: 10, godRays: 1.0, snowLine: 1420, mist: 0.7, shade: 1 },
 };
 
@@ -126,7 +126,7 @@ const SKY_FRAG = /* glsl */ `
       vec3 cDark = mix(vec3(0.50, 0.60, 0.78), vec3(0.72, 0.46, 0.52), uDusk * 0.8 + uSunset * 0.25);
       vec3 cLit = mix(vec3(1.02, 1.06, 1.14), vec3(1.28, 0.80, 0.56), clamp(uSunset + uDusk, 0.0, 1.0));
       vec3 cc = mix(cDark, cLit, light) * 0.85;
-      col = mix(col, cc, c * horizonFade * highFade * 0.66);
+      col = mix(col, cc, c * horizonFade * highFade * 0.18);
     }
 
     if (y < 0.0) {
