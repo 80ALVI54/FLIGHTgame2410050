@@ -420,8 +420,6 @@ const CITY_FRAG = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
   uniform vec3 uAmbient;
-  uniform vec3 uFogColor;
-  uniform float uFogDensity;
   uniform vec3 uSkyHorizon;
   uniform sampler2D uRoomsTex;
   uniform sampler2D uFurnitureTex;
@@ -625,11 +623,6 @@ const CITY_FRAG = /* glsl */ `
       col = mix(col, vec3(0.03, 0.035, 0.04), inW * mullion * 0.9);
     }
 
-    float dist = length(cameraPosition - P);
-    float fogF = 1.0 - exp(-dist * uFogDensity);
-    vec3 haze = mix(uFogColor, vec3(0.42, 0.60, 0.86), 0.35 * (1.0 - exp(-dist * 0.000012)));
-    col = mix(col, haze, clamp(fogF, 0.0, 0.96));
-
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -644,8 +637,6 @@ export function createCityMaterial(): THREE.ShaderMaterial {
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color(1, 1, 1) },
       uAmbient: { value: new THREE.Color(0.3, 0.3, 0.4) },
-      uFogColor: { value: new THREE.Color(0.6, 0.7, 0.9) },
-      uFogDensity: { value: 0.00005 },
       uSkyHorizon: { value: new THREE.Color(0.6, 0.7, 0.9) },
       uRoomsTex: { value: null },
       uFurnitureTex: { value: null },
@@ -891,10 +882,10 @@ export class City {
         const profile = this.layout.pass2[idx];
         const style = this.layout.pass3[idx] ?? pickStyle(kind, rng.next());
         if (kind === 'office') {
-          // Office towers: fronts 110 to 230 m tall, with towers up to 340 m near the centre.
-          const maxH = (profile === 4 || profile === 5 || profile === 3) ? 340 : 230;
-          let h = Math.min(maxH, 112 + central * 52 + Math.pow(rng.next(), 1.1) * (68 + central * 52));
-          if (profile === 4 || rng.next() < 0.3 + 0.22 * central) h = Math.min(maxH, 252 + rng.next() * 88);
+          // Keep ordinary blocks mid-rise; reserve the tallest profiles for rare landmarks.
+          const maxH = profile === 4 || profile === 5 || profile === 3 ? 270 : 180;
+          let h = Math.min(maxH, 40 + central * 25 + Math.pow(rng.next(), 1.15) * (45 + central * 30));
+          if (profile === 4 || rng.next() < 0.07 + 0.1 * central) h = Math.min(maxH, 170 + rng.next() * 100);
           if (rng.next() < 0.55) {
             const w = tile * (0.44 + rng.next() * 0.2);
             const d = tile * (0.44 + rng.next() * 0.2);
@@ -930,7 +921,7 @@ export class City {
           for (let k = 0; k < n; k++) {
             const w = tile * (0.26 + rng.next() * 0.08);
             const d = tile * (0.24 + rng.next() * 0.08);
-            const h = 42 + Math.pow(rng.next(), 1.3) * (60 + central * 30);
+            const h = 18 + Math.pow(rng.next(), 1.3) * (35 + central * 25);
             const ox = quads[k][0] * tile * 0.235;
             const oz = quads[k][1] * tile * 0.235;
             addBuilding(cx + ox + (rng.next() - 0.5) * 2, cz + oz + (rng.next() - 0.5) * 2, w, d, baseY, h, style);

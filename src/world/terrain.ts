@@ -4,12 +4,14 @@ import type { Quality } from '../core/settings';
 import { qualityParams } from '../core/settings';
 import { MIST_GLSL } from './atmosphere';
 import { SHADE_GLSL } from './sunshade';
+import { sampleGeographicHeight } from './geodata';
+import { GEOGRAPHIC_ORIGIN } from './georeference';
 
 // ============================================================================
 // WORLD LAYOUT
 // ============================================================================
 
-export const CITY = { x: 8500, z: 13500, radius: 2850, baseY: 175, tile: 46, grid: 11 };
+export const CITY = { x: GEOGRAPHIC_ORIGIN.worldX, z: GEOGRAPHIC_ORIGIN.worldZ, radius: 2850, baseY: 20, tile: 46, grid: 11 };
 export const SALT_Y = 455;
 
 export interface CorridorDef {
@@ -87,6 +89,13 @@ export const STRIKE: CorridorDef = {
 };
 
 const CORRIDORS: CorridorDef[] = [CANYON, STRIKE];
+let corridorTerrainEnabled = false;
+
+export function setCorridorTerrainEnabled(enabled: boolean): boolean {
+  if (corridorTerrainEnabled === enabled) return false;
+  corridorTerrainEnabled = enabled;
+  return true;
+}
 
 export function corridorCenterX(p: CorridorDef, z: number): number {
   if (p === CANYON) {
@@ -125,10 +134,14 @@ export function baseHeightRaw(x: number, z: number): number {
   const wx = x + (fbm(x * 0.00016 + 2.3, z * 0.00016 - 1.1, 2, 19) - 0.5) * 3200;
   const wz = z + (fbm(x * 0.00016 - 4.1, z * 0.00016 + 3.7, 2, 29) - 0.5) * 3200;
   const ranges = ridged(wx * 0.00021, wz * 0.00021, 5, 11) * 0.7 + ridged(wx * 0.00055 + 3.7, wz * 0.00055 - 1.2, 4, 37) * 0.3;
+  const massif = fbm(wx * 0.00011 - 6.2, wz * 0.00011 + 2.8, 3, 113);
+  const peakSharpness = lerp(0.82, 1.72, massif);
+  const variedRelief = Math.pow(ranges, peakSharpness);
   const foothills = fbm(x * 0.0011, z * 0.0011, 4, 71);
   const detail = fbm(x * 0.006, z * 0.006, 2, 91);
   const inland = smoothstep(-16000, 9000, x);
-  const elev = 70 + Math.pow(ranges, 1.28) * 2350 + foothills * 230 + detail * 24 + inland * 150;
+  const broadRelief = (fbm(wx * 0.000075 + 4.4, wz * 0.000075 - 2.7, 3, 157) - 0.5) * 180;
+  const elev = 70 + variedRelief * 2350 + broadRelief + foothills * 230 + detail * 24 + inland * 150;
   return -98 + (elev + 98) * coast;
 }
 
@@ -379,23 +392,27 @@ function corridorHeight(p: CorridorDef, x: number, z: number): number {
 
 /** World-space terrain height in metres. Used for rendering, collision and missions. */
 export function terrainHeight(x: number, z: number): number {
+  const geographicHeight = sampleGeographicHeight(x, z);
+  const baseHeight = geographicHeight ?? baseHeightRaw(x, z);
   let corrMask = 0;
   let corrY = 0;
-  for (let i = 0; i < CORRIDORS.length; i++) {
-    const p = CORRIDORS[i];
-    const m = corridorMask(p, x, z);
-    if (m > corrMask) {
-      corrMask = m;
-      corrY = corridorHeight(p, x, z);
+  if (corridorTerrainEnabled) {
+    for (let i = 0; i < CORRIDORS.length; i++) {
+      const p = CORRIDORS[i];
+      const m = corridorMask(p, x, z);
+      if (m > corrMask) {
+        corrMask = m;
+        corrY = corridorHeight(p, x, z);
+      }
     }
   }
   let h: number;
   if (corrMask >= 0.9995) {
     h = corrY;
   } else if (corrMask > 0.0005) {
-    h = lerp(baseHeightRaw(x, z), corrY, corrMask);
+    h = lerp(baseHeight, corrY, corrMask);
   } else {
-    h = baseHeightRaw(x, z);
+    h = baseHeight;
   }
 
   // City basin: flatten a broad coastal plateau for the procedural city.
@@ -408,8 +425,8 @@ export function terrainHeight(x: number, z: number): number {
     h = lerp(h, CITY.baseY + micro, cm);
   }
 
-  // Hypersonic test corridor: a long salt flat running east from the test range.
-  if (x > 22500) {
+  // Keep the legacy test flat only outside the georeferenced corridor.
+  if (geographicHeight === null && x > 22500) {
     const m1 = smoothstep(22500, 24500, x);
     const m2 = 1 - smoothstep(3600, 5200, Math.abs(z + 3500));
     const m = m1 * m2;
@@ -462,6 +479,8 @@ const TERRAIN_FRAG = /* glsl */ `
   uniform float uMistAmount;
   uniform sampler2D uGround;
   uniform sampler2D uRelief;
+  uniform sampler2D uSatelliteMap;
+  uniform vec4 uSatelliteRect;
   ${SHADE_GLSL}
   ${MIST_GLSL}
 
@@ -586,8 +605,19 @@ const TERRAIN_FRAG = /* glsl */ `
     albedo = mix(albedo, albedo * vec3(1.28, 1.04, 0.74), desert * 0.8);
     albedo = mix(albedo, albedo * vec3(0.62, 0.64, 0.66), cityArea * 0.5);
 
-    // ---- Canyon river with gravel banks -------------------------------------
-    // Narrow blue water runs along the canyon floor (same centre line as CANYON in terrain.ts).
+    // Surface detail stays under the terrain lighting, river and atmosphere.
+    vec2 satelliteUv = vec2(
+      (P.x - uSatelliteRect.x) / uSatelliteRect.z,
+      1.0 - (P.z - uSatelliteRect.y) / uSatelliteRect.w
+    );
+    float inSatelliteMap =
+      step(0.0, satelliteUv.x) * step(satelliteUv.x, 1.0) *
+      step(0.0, satelliteUv.y) * step(satelliteUv.y, 1.0);
+    vec3 satelliteColor = texture2D(uSatelliteMap, clamp(satelliteUv, 0.001, 0.999)).rgb;
+    albedo = mix(albedo, satelliteColor, inSatelliteMap * 0.88);
+
+    // ---- Canyon river -------------------------------------------------------
+    // White water runs along the canyon floor (same centre line as CANYON in terrain.ts).
     // It follows the canyon from the south entry at z = 5300 to the basin at z = -17600.
     float riverCX = 8000.0 + 650.0 * sin((P.z + 4000.0) * 0.00045) + 220.0 * sin(P.z * 0.0013);
     float riverHalf = 24.0 + 6.0 * sin(P.z * 0.004);
@@ -629,7 +659,7 @@ const TERRAIN_FRAG = /* glsl */ `
     // ---- White mist near the ground (from mistAt) --------------------------
     float agl = max(P.y - groundY, 0.0);
     float mist = mistAt(agl, P.xz) * uMistAmount;
-    lit = mix(lit, vec3(0.86, 0.91, 0.96) * (0.55 + 0.45 * shadeV), clamp(mist * 0.11, 0.0, 0.22));
+    lit = mix(lit, vec3(0.86, 0.91, 0.96) * (0.55 + 0.45 * shadeV), clamp(mist * 0.06, 0.0, 0.12));
     // Aerial perspective is applied once for everything in the atmosphere pass.
 
     gl_FragColor = vec4(lit, 1.0);
@@ -652,6 +682,8 @@ export function createTerrainMaterial(): THREE.ShaderMaterial {
       uTime: { value: 0 },
       uSnowLine: { value: 1480 },
       uMistAmount: { value: 1 },
+      uSatelliteMap: { value: null },
+      uSatelliteRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       uShadeTex: { value: null },
       uShadeRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       uShadeStrength: { value: 1 },
@@ -785,14 +817,21 @@ interface ClipLevel {
   skipBelow: number;
 }
 
+interface TerrainBlockJob {
+  level: number;
+  bx: number;
+  bz: number;
+  dist: number;
+}
+
 /**
  * Geometry clipmap terrain.
  *
- * Levels double their vertex spacing toward the horizon: 14 m near the aircraft,
- * 28 m, 56 m ... 896 m at the edge. Each level is a set of independently
+ * Vertex spacing grows toward the horizon, with extra samples on distant rings
+ * to preserve regional ridgelines. Each level is a set of independently
  * generated blocks centred on the aircraft, so only a few blocks are rebuilt
  * when the aircraft crosses a block boundary. Coarser levels are drawn under
- * finer ones with a depth bias; outer levels cover ~27 km in every direction.
+ * finer ones with a depth bias; the outer rings cover the loaded corridor DEM.
  */
 export class Terrain {
   readonly group = new THREE.Group();
@@ -804,6 +843,12 @@ export class Terrain {
   private pineMat: THREE.ShaderMaterial;
   private pineGeo: THREE.BufferGeometry;
   private pineBlocks = new Map<string, THREE.InstancedMesh>();
+  private buildQueue: TerrainBlockJob[] = [];
+  private buildScheduled = false;
+  private buildBudget = 2;
+  private currentX = 0;
+  private currentZ = 0;
+  private disposed = false;
 
   constructor(scene: THREE.Scene, quality: Quality = 'medium', erosion?: { canyon: ErosionField; strike: ErosionField }) {
     this.scene = scene;
@@ -845,13 +890,16 @@ export class Terrain {
       side: THREE.DoubleSide,
     });
     // Vertex spacings: base * 2^level.
+    // Keep block footprints fixed while refining distant rings to preserve ridgelines.
     for (let l = 0; l < params.levels; l++) {
-      const spacing = this.baseSpacing * Math.pow(2, l);
-      const cells = 12;
+      const blockSize = this.baseSpacing * Math.pow(2, l) * 12;
+      const cells =
+        l === params.levels - 1 ? 64 : l === params.levels - 2 ? 32 : l >= params.levels - 3 ? 24 : 12;
+      const spacing = blockSize / cells;
       const level: ClipLevel = {
         spacing,
         cells,
-        blockSize: spacing * cells,
+        blockSize,
         half: 2,
         blocks: new Map(),
         skipBelow: l === 0 ? 0 : l === 1 ? 0 : l === 2 ? 1 : l === 3 ? 2 : 3,
@@ -871,8 +919,13 @@ export class Terrain {
       const z = wz + j * spacing;
       for (let i = 0; i < n; i++) {
         const idx = (j * n + i) * 3;
+        const x = wx + i * spacing;
         positions[idx] = i * spacing;
-        positions[idx + 1] = terrainHeight(wx + i * spacing, z);
+        const height =
+          levelIndex === this.levels.length - 1 ? sampleGeographicHeight(x, z) : terrainHeight(x, z);
+        // Keep sea-level DEM samples and uncovered far-field vertices below
+        // the ocean plane; coplanar terrain causes large clipmap-shaped z-fights.
+        positions[idx + 1] = height === null || height <= 0.25 ? -2 : height;
         positions[idx + 2] = j * spacing;
       }
     }
@@ -942,8 +995,10 @@ export class Terrain {
    * @param budget maximum number of new blocks generated this call.
    */
   update(x: number, z: number, budget = 12, agl = 0): void {
+    this.currentX = x;
+    this.currentZ = z;
     const skippedBelow = agl > 2600 ? 3 : agl > 1300 ? 2 : agl > 500 ? 1 : 0;
-    const queue: { level: number; bx: number; bz: number; dist: number }[] = [];
+    const queue: TerrainBlockJob[] = [];
     for (let l = 0; l < this.levels.length; l++) {
       const level = this.levels[l];
       const cbx = Math.floor(x / level.blockSize);
@@ -969,16 +1024,27 @@ export class Terrain {
       }
     }
     queue.sort((a, b) => a.level - b.level || a.dist - b.dist);
-    const count = Math.min(queue.length, budget);
-    for (let i = 0; i < count; i++) {
-      const q = queue[i];
-      const level = this.levels[q.level];
-      const key = `${q.bx},${q.bz}`;
-      if (level.blocks.has(key)) continue;
-      const mesh = this.makeBlock(q.level, q.bx, q.bz);
-      this.group.add(mesh);
-      level.blocks.set(key, mesh);
+    this.buildQueue = this.buildQueue.filter((job) => {
+      const level = this.levels[job.level];
+      const centerX = Math.floor(x / level.blockSize);
+      const centerZ = Math.floor(z / level.blockSize);
+      const keep =
+        job.level >= skippedBelow &&
+        Math.abs(job.bx - centerX) <= level.half + 1 &&
+        Math.abs(job.bz - centerZ) <= level.half + 1;
+      if (!keep) this.pending.delete(`${job.level}:${job.bx},${job.bz}`);
+      return keep;
+    });
+    for (const job of queue) {
+      const key = `${job.level}:${job.bx},${job.bz}`;
+      if (!this.pending.has(key)) {
+        this.pending.add(key);
+        this.buildQueue.push(job);
+      }
     }
+    this.buildQueue.sort((a, b) => a.level - b.level || a.dist - b.dist);
+    this.buildBudget = Math.max(1, Math.min(3, Math.floor(budget)));
+    this.scheduleBuilds();
     // Plant a few pine blocks near the aircraft each frame.
     this.updatePines(x, z, 3);
   }
@@ -1083,26 +1149,65 @@ export class Terrain {
     return mesh;
   }
 
-  /** Synchronously build all clip levels around a point (used on mission start). */
-  prime(x: number, z: number): void {
-    for (let l = 0; l < this.levels.length; l++) {
-      const level = this.levels[l];
-      const cbx = Math.floor(x / level.blockSize);
-      const cbz = Math.floor(z / level.blockSize);
-      for (const [key, mesh] of level.blocks) {
-        const [bx, bz] = key.split(',').map(Number);
-        if (Math.abs(bx - cbx) > level.half + 1 || Math.abs(bz - cbz) > level.half + 1) {
-          this.group.remove(mesh);
-          mesh.geometry.dispose();
-          (mesh.material as THREE.Material).dispose();
-          level.blocks.delete(key);
-        }
-      }
-      for (const key of this.wanted(l, x, z)) {
-        const [bx, bz] = key.split(',').map(Number);
-        const mesh = this.makeBlock(l, bx, bz);
+  private scheduleBuilds(): void {
+    if (this.buildScheduled || this.disposed || this.buildQueue.length === 0) return;
+    this.buildScheduled = true;
+    requestAnimationFrame(() => {
+      this.buildScheduled = false;
+      if (this.disposed) return;
+      let built = 0;
+      while (built < this.buildBudget && this.buildQueue.length > 0) {
+        const job = this.buildQueue.shift()!;
+        const key = `${job.level}:${job.bx},${job.bz}`;
+        this.pending.delete(key);
+        const level = this.levels[job.level];
+        const cbx = Math.floor(this.currentX / level.blockSize);
+        const cbz = Math.floor(this.currentZ / level.blockSize);
+        if (Math.abs(job.bx - cbx) > level.half + 1 || Math.abs(job.bz - cbz) > level.half + 1) continue;
+        const blockKey = `${job.bx},${job.bz}`;
+        if (level.blocks.has(blockKey)) continue;
+        const mesh = this.makeBlock(job.level, job.bx, job.bz);
         this.group.add(mesh);
-        level.blocks.set(key, mesh);
+        level.blocks.set(blockKey, mesh);
+        built++;
+      }
+      this.scheduleBuilds();
+    });
+  }
+
+  private buildBlockImmediately(levelIndex: number, bx: number, bz: number): void {
+    const level = this.levels[levelIndex];
+    const key = `${bx},${bz}`;
+    const queueKey = `${levelIndex}:${key}`;
+    if (level.blocks.has(key)) return;
+    this.pending.delete(queueKey);
+    this.buildQueue = this.buildQueue.filter((job) => `${job.level}:${job.bx},${job.bz}` !== queueKey);
+    const mesh = this.makeBlock(levelIndex, bx, bz);
+    this.group.add(mesh);
+    level.blocks.set(key, mesh);
+  }
+
+  /** Prime nearby detail and a coarse far-field backdrop, then stream the rest. */
+  prime(x: number, z: number): void {
+    this.update(x, z, 12, 0);
+    const farLevelIndex = this.levels.length - 1;
+    const farLevel = this.levels[farLevelIndex];
+    const farX = Math.floor(x / farLevel.blockSize);
+    const farZ = Math.floor(z / farLevel.blockSize);
+    for (let dz = -farLevel.half; dz <= farLevel.half; dz++) {
+      for (let dx = -farLevel.half; dx <= farLevel.half; dx++) {
+        this.buildBlockImmediately(farLevelIndex, farX + dx, farZ + dz);
+      }
+    }
+    for (let l = 0; l < farLevelIndex; l++) {
+      const level = this.levels[l];
+      const centerX = Math.floor(x / level.blockSize);
+      const centerZ = Math.floor(z / level.blockSize);
+      const radius = l < 3 ? 1 : 0;
+      for (let dz = -radius; dz <= radius; dz++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          this.buildBlockImmediately(l, centerX + dx, centerZ + dz);
+        }
       }
     }
     // A first ring of pines near the start point; the rest stream in as you fly.
@@ -1122,7 +1227,9 @@ export class Terrain {
     return n;
   }
 
-  dispose(): void {
+  clearBlocks(): void {
+    this.buildQueue = [];
+    this.pending.clear();
     for (const level of this.levels) {
       for (const mesh of level.blocks.values()) {
         this.group.remove(mesh);
@@ -1136,6 +1243,11 @@ export class Terrain {
       mesh.dispose();
     }
     this.pineBlocks.clear();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.clearBlocks();
     this.pineGeo.dispose();
     this.pineMat.dispose();
     this.scene.remove(this.group);
@@ -1173,9 +1285,16 @@ const OCEAN_FRAG = /* glsl */ `
     return mix(mix(hash(i), hash(i + vec2(1,0)), f.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
   }
   float waves(vec2 p, float t) {
-    return noise(p * 0.14 + vec2(t * 0.22, t * 0.11)) * 0.55 +
-           noise(p * 0.37 + vec2(-t * 0.36, t * 0.21)) * 0.3 +
-           noise(p * 1.1 + vec2(t * 0.5, -t * 0.32)) * 0.15;
+    return noise(p * 0.001 + vec2(t * 0.004, t * 0.002)) * 0.55 +
+           noise(p * 0.0025 + vec2(-t * 0.006, t * 0.003)) * 0.3 +
+           noise(p * 0.005 + vec2(t * 0.009, -t * 0.005)) * 0.15;
+  }
+  float waterShade(vec3 P) {
+    vec3 dx = vec3(58.0, 0.0, 0.0);
+    vec3 dz = vec3(0.0, 0.0, 58.0);
+    return shadeVisibility(P, 28.0) * 0.4 +
+      (shadeVisibility(P + dx, 28.0) + shadeVisibility(P - dx, 28.0) +
+       shadeVisibility(P + dz, 28.0) + shadeVisibility(P - dz, 28.0)) * 0.15;
   }
   void main() {
     vec3 P = vWorldPos;
@@ -1183,11 +1302,11 @@ const OCEAN_FRAG = /* glsl */ `
     float t = uTime;
     float oceanDist = length(cameraPosition - P);
     // Calm the small wave normals with distance so the far sea does not sparkle.
-    float e = 2.5 + oceanDist * 0.0012;
+    float e = 4.0 + oceanDist * 0.0025;
     float h0 = waves(p, t);
     float hx = waves(p + vec2(e, 0.0), t);
     float hz = waves(p + vec2(0.0, e), t);
-    float waveAmp = 0.9 * exp(-oceanDist * 0.000055);
+    float waveAmp = 0.48 * exp(-oceanDist * 0.00022);
     vec3 N = normalize(vec3((h0 - hx) * waveAmp, 1.0, (h0 - hz) * waveAmp));
     vec3 V = normalize(cameraPosition - P);
     vec3 L = normalize(uSunDir);
@@ -1200,15 +1319,18 @@ const OCEAN_FRAG = /* glsl */ `
     vec3 R = reflect(-V, N);
     float ry = clamp(R.y, 0.0, 1.0);
     vec3 skyRef = mix(uSkyHorizon, uSkyZenith, pow(ry, 0.55));
+    skyRef *= mix(0.60, 0.86, smoothstep(2500.0, 30000.0, oceanDist));
     vec3 col = mix(deep, skyRef, fres);
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), 220.0) * 3.2 + pow(max(dot(N, H), 0.0), 24.0) * 0.28;
+    float spec = pow(max(dot(N, H), 0.0), 72.0) * 0.30 + pow(max(dot(N, H), 0.0), 18.0) * 0.045;
     // Water falls into the mountain shade like the land around it.
-    float shadeV = shadeVisibility(vec3(P.x, 0.0, P.z), 18.0);
+    // The shade map is sampled at roughly 47 m per texel. A small cross-filter
+    // keeps mountain shadows on water without exposing the map's grid.
+    float shadeV = waterShade(vec3(P.x, 0.0, P.z));
     col += uSunColor * spec * shadeV;
-    col = mix(col * vec3(0.72, 0.80, 0.92), col, mix(0.35, 1.0, shadeV));
-    float foam = smoothstep(0.80, 0.93, h0) * (0.3 + 0.7 * noise(p * 0.8 + t * 0.4)) * exp(-oceanDist * 0.00012);
-    col = mix(col, vec3(0.82, 0.90, 0.94), foam * 0.28 * (0.4 + 0.6 * shadeV));
+    col = mix(col * vec3(0.82, 0.88, 0.96), col, mix(0.65, 1.0, shadeV));
+    float foam = smoothstep(0.88, 0.98, h0) * (0.3 + 0.7 * noise(p * 0.008 + t * 0.004)) * exp(-oceanDist * 0.00020);
+    col = mix(col, vec3(0.82, 0.90, 0.94), foam * 0.045 * (0.4 + 0.6 * shadeV));
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

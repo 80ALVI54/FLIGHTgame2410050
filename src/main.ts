@@ -135,7 +135,7 @@ function renderAircraft(): void {
   const spec = AIRCRAFT_SPECS[aircraftChoice];
   const row = (label: string, value: number) => `<div class="stat-row"><span>${label}</span><div class="stat-track"><i style="width:${value}%"></i></div><b>${value}</b></div>`;
   let note = '';
-  if (spec.id === 'darkstar') note = '<p class="fine-note" style="margin-top:12px">Darkstar is a hypersonic test aircraft. It has no weapons or carrier gear. Use it for high-speed runs over the salt flats.</p>';
+  if (spec.id === 'darkstar') note = '<p class="fine-note" style="margin-top:12px">Darkstar is a hypersonic test aircraft. It has no weapons or carrier gear. Use it for high-speed coastal runs.</p>';
   else if (spec.id === 'f14') note = '<p class="fine-note" style="margin-top:12px">Carrier capable with landing gear and tailhook. Heavier handling: use afterburner to recover energy in turns.</p>';
   else if (spec.id === 'mig29') note = '<p class="fine-note" style="margin-top:12px">Twin-tail, twin-engine fighter in blue splinter camouflage. Light and agile: it turns fast and climbs hard. Landing gear and tailhook fitted.</p>';
   else note = '<p class="fine-note" style="margin-top:12px">Carrier capable with landing gear, tailhook, cannon-armed missiles and flares.</p>';
@@ -165,7 +165,7 @@ function selectAircraft(id: AircraftId): void {
 
 function qualityNote(q: Quality): string {
   const p = qualityParams(q);
-  return `${q.toUpperCase()} · ${p.shadow ? `${p.shadow} PX SHADOWS` : 'NO SHADOWS'} · ${p.levels} CLIPMAP LEVELS · ${p.clouds} CLOUD PUFFS · ${p.cityGrid}×${p.cityGrid} CITY GRID · RENDER SCALE ${p.pixelRatio.toFixed(2)}×`;
+  return `${q.toUpperCase()} · ${p.shadow ? `${p.shadow} PX SHADOWS` : 'NO SHADOWS'} · ${p.levels} CLIPMAP LEVELS · HIGH CIRRUS STREAKS · ${p.cityGrid}×${p.cityGrid} CITY GRID · RENDER SCALE ${p.pixelRatio.toFixed(2)}×`;
 }
 
 function syncSettingsUI(): void {

@@ -3,7 +3,7 @@ import { createAircraftModel, type AircraftModel } from '../aircraft/models';
 import type { FlightSnapshot } from '../aircraft/physics';
 import { DEG, clamp, damp, RNG } from '../core/math';
 import { RibbonTrail } from '../effects/effects';
-import { CANYON, STRIKE, corridorCenterX, corridorFloor, corridorHalfWidth, terrainHeight, type CorridorDef } from '../world/terrain';
+import { CANYON, CITY, STRIKE, corridorCenterX, corridorFloor, corridorHalfWidth, terrainHeight, type CorridorDef } from '../world/terrain';
 import { DIFFICULTY_MULT, FREE_FLIGHT_MISSION, type FreeLocation, type MissionDef } from './missions';
 import type { AIJet } from './ai-types';
 import type { CharacterId, MissionHost, Objective, ObjectiveStatus } from './types';
@@ -157,6 +157,21 @@ export class MissionRunner {
     }
     this.initMission();
     this.totalEnemiesInitial = this.enemies.length;
+  }
+
+  get towerRollRequested(): boolean {
+    if (this.def.id !== 'free' || this.freeLocation?.id !== 'towers') return false;
+    const p = this.host.player;
+    const gapZ = CITY.z - CITY.tile * 0.5;
+    const distance = p.position.z - gapZ;
+    return (
+      p.velocity.z < -40 &&
+      distance > -180 &&
+      distance < 480 &&
+      Math.abs(p.position.x - CITY.x) < 15 &&
+      p.position.y > CITY.baseY + 25 &&
+      p.position.y < CITY.baseY + 245
+    );
   }
 
   // ==========================================================================

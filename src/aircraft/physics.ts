@@ -388,21 +388,21 @@ export class FlightModel {
     const targetX = (c.pitch * gLimitFactor * spec.pitchRate - this.stallSeverity * 0.34) * controlAuth;
     const targetY = (-c.yaw * spec.yawRate * controlAuth) + (-beta * 0.85 * clamp(qbar / qRef, 0.05, 1.6));
 
-    // Roll is a bank-angle command, like the reference jet: holding A / D rolls
-    // the jet onto its side (90 degrees) in about a third of a second with a
+    // Roll is a bank-angle command: holding A / D or R rolls the jet onto its
+    // side (90 degrees) in about a third of a second with a
     // small overshoot, and letting go levels the wings again. This runs on the
     // quaternion attitude (bank angle about the nose), so the jet keeps full
     // freedom in pitch and yaw.
     const targetBank = clamp(c.roll, -1, 1) * (Math.PI / 2);
     const bank = Math.atan2(-this.tmpR.y, this.tmpU.y);
     const rollErr = Math.atan2(Math.sin(targetBank - bank), Math.cos(targetBank - bank));
-    const rollSpring = 9;
+    const rollSpring = 18;
     // Positive omega.z turns the jet left, so bank rate (right positive) is -omega.z.
     const bankRate = -this.omega.z;
     const rollAcc = clamp(
       rollSpring * rollSpring * rollErr - 1.5 * rollSpring * bankRate,
-      -95,
-      95,
+      -220,
+      220,
     ) * controlAuth + Math.sin(this.clock * 8.5) * 0.3 * this.stallSeverity;
 
     // Auto-trim: with no pitch input the nose slowly follows the current flight path.
