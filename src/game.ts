@@ -20,7 +20,7 @@ import { MountainForest } from './world/forest';
 import { loadGeographicTerrain, loadSatelliteMap } from './world/geodata';
 import { GeographicFeatureStream } from './world/geofeatures';
 import { SunShade } from './world/sunshade';
-import { buildErosion, createOcean, setCorridorTerrainEnabled, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
+import { buildErosion, createOcean, Terrain, terrainHeight, CITY, type ErosionField, type Ocean } from './world/terrain';
 
 export interface GameCallbacks {
   onMissionStart?: () => void;
@@ -603,7 +603,6 @@ export class Game implements MissionHost {
     this.difficulty = opts.difficulty ?? 'veteran';
     this.score = 0;
     const loc = def.kind === 'free' ? opts.freeLocation ?? FREE_LOCATIONS[0] : undefined;
-    if (setCorridorTerrainEnabled(loc?.id === 'canyon')) this.terrain.clearBlocks();
     // Free Flight is one map with one sky; missions keep their own time of day.
     const envKey = def.kind === 'free' ? 'world' : def.env;
     this.setEnvironment(envKey);

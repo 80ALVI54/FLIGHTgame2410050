@@ -616,21 +616,6 @@ const TERRAIN_FRAG = /* glsl */ `
     vec3 satelliteColor = texture2D(uSatelliteMap, clamp(satelliteUv, 0.001, 0.999)).rgb;
     albedo = mix(albedo, satelliteColor, inSatelliteMap * 0.88);
 
-    // ---- Canyon river -------------------------------------------------------
-    // White water runs along the canyon floor (same centre line as CANYON in terrain.ts).
-    // It follows the canyon from the south entry at z = 5300 to the basin at z = -17600.
-    float riverCX = 8000.0 + 650.0 * sin((P.z + 4000.0) * 0.00045) + 220.0 * sin(P.z * 0.0013);
-    float riverHalf = 24.0 + 6.0 * sin(P.z * 0.004);
-    float riverEnds = smoothstep(-17600.0, -17450.0, P.z) * (1.0 - smoothstep(5150.0, 5300.0, P.z));
-    float riverDX = abs(P.x - riverCX);
-    float bankMask = (1.0 - smoothstep(riverHalf + 6.0, riverHalf + 30.0 + n2 * 8.0, riverDX)) * riverEnds;
-    bankMask *= 1.0 - smoothstep(120.0, 150.0, h);
-    albedo = mix(albedo, s.rgb * 1.05, bankMask * 0.9);
-    float riverMask = (1.0 - smoothstep(riverHalf - 5.0, riverHalf + 3.0, riverDX)) * riverEnds;
-    vec3 riverCol = mix(vec3(0.045, 0.15, 0.20), vec3(0.10, 0.27, 0.34), n2);
-    riverCol = mix(riverCol, vec3(0.62, 0.72, 0.78), smoothstep(0.55, 0.85, n3) * 0.35);
-    albedo = mix(albedo, riverCol, riverMask);
-
     // ---- Lighting -----------------------------------------------------------
     float ndl = max(dot(Nb, normalize(uSunDir)), 0.0);
     // Moving cloud shadows; same noise field as the cloud deck.
@@ -651,11 +636,6 @@ const TERRAIN_FRAG = /* glsl */ `
     vec3 H = normalize(V + normalize(uSunDir));
     float spec = pow(max(dot(Nb, H), 0.0), 48.0) * (snow * 0.35 + ice * 0.55 + 0.02) * sunVis;
     lit += uSunColor * spec;
-    // River sheen: sky reflection at grazing angles and a sharp sun glint on the water.
-    float waterFresnel = pow(1.0 - max(dot(Nb, V), 0.0), 3.0);
-    lit = mix(lit, mix(lit, uSkyZenith * 0.9 + uAmbient * 0.5, 0.35 + 0.55 * waterFresnel), riverMask * 0.6);
-    lit += uSunColor * pow(max(dot(Nb, H), 0.0), 120.0) * riverMask * 1.6 * sunVis * shadeV;
-
     // ---- White mist near the ground (from mistAt) --------------------------
     float agl = max(P.y - groundY, 0.0);
     float mist = mistAt(agl, P.xz) * uMistAmount;
@@ -788,10 +768,6 @@ function makePineGeometry(): THREE.BufferGeometry {
 export function pineSpot(x: number, z: number): number {
   if (x > 19500) return 0; // desert
   if (Math.hypot(x - CITY.x, z - CITY.z) < CITY.radius + 850) return 0; // city
-  if (x > CANYON.xMin && x < CANYON.xMax && z > CANYON.zMin && z < CANYON.zMax) {
-    // Keep out of the canyon slot, its walls and its river.
-    if (Math.abs(x - corridorCenterX(CANYON, z)) < corridorHalfWidth(CANYON, z) + 150) return 0;
-  }
   const h = terrainHeight(x, z);
   if (h < 8 || h > 430) return 0;
   const n = valueNoise(x * 0.0035, z * 0.0035, 7) * 0.65 + valueNoise(x * 0.014, z * 0.014, 11) * 0.35;
