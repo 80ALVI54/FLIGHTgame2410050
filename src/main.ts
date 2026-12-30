@@ -10,7 +10,8 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getEl
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
 
 const settings = loadSettings();
-let freeLocation: FreeLocation = FREE_LOCATIONS[0];
+const FREE_PLACES: FreeLocation[] = [...FREE_LOCATIONS, ...FREE_SPOTS];
+let freeLocation: FreeLocation = FREE_PLACES.find((l) => l.id === 'city') ?? FREE_LOCATIONS[0];
 let aircraftChoice: AircraftId = isAircraftId(settings.aircraft) ? settings.aircraft : 'fa18e';
 let currentScreen = 'main';
 let toastTimer = 0;
@@ -96,7 +97,7 @@ function launch(opts: { aircraft?: string; freeLocation?: FreeLocation } = {}): 
 function renderFreeFlight(): void {
   const grid = $('freeflight-grid');
   grid.innerHTML = '';
-  for (const loc of FREE_LOCATIONS) {
+  for (const loc of FREE_PLACES) {
     const btn = document.createElement('button');
     btn.className = 'mission-card' + (loc.id === freeLocation.id ? ' selected' : '');
     btn.dataset.index = loc.tag.split('·')[0].trim();
