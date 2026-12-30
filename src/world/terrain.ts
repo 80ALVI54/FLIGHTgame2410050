@@ -845,7 +845,6 @@ export class Terrain {
   private pineBlocks = new Map<string, THREE.InstancedMesh>();
   private buildQueue: TerrainBlockJob[] = [];
   private buildScheduled = false;
-  private buildBudget = 2;
   private currentX = 0;
   private currentZ = 0;
   private disposed = false;
@@ -1043,7 +1042,6 @@ export class Terrain {
       }
     }
     this.buildQueue.sort((a, b) => a.level - b.level || a.dist - b.dist);
-    this.buildBudget = Math.max(1, Math.min(3, Math.floor(budget)));
     this.scheduleBuilds();
     // Plant a few pine blocks near the aircraft each frame.
     this.updatePines(x, z, 3);
@@ -1156,7 +1154,11 @@ export class Terrain {
       this.buildScheduled = false;
       if (this.disposed) return;
       let built = 0;
-      while (built < this.buildBudget && this.buildQueue.length > 0) {
+      // Spend only a short slice of the frame, so fast machines fill every ring
+      // at once and slow machines still finish at least one block per frame.
+      const slice = 4;
+      const start = performance.now();
+      while (this.buildQueue.length > 0 && (built === 0 || performance.now() - start < slice)) {
         const job = this.buildQueue.shift()!;
         const key = `${job.level}:${job.bx},${job.bz}`;
         this.pending.delete(key);
@@ -1203,9 +1205,10 @@ export class Terrain {
       const level = this.levels[l];
       const centerX = Math.floor(x / level.blockSize);
       const centerZ = Math.floor(z / level.blockSize);
-      const radius = l < 3 ? 1 : 0;
-      for (let dz = -radius; dz <= radius; dz++) {
-        for (let dx = -radius; dx <= radius; dx++) {
+      // Build every ring the window holds, not only the nearest blocks. A
+      // missing ring shows the sea plane between the trees and the hills.
+      for (let dz = -level.half; dz <= level.half; dz++) {
+        for (let dx = -level.half; dx <= level.half; dx++) {
           this.buildBlockImmediately(l, centerX + dx, centerZ + dz);
         }
       }
