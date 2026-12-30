@@ -153,7 +153,7 @@ const COMP_FRAG = /* glsl */ `
       vec3 dir = toP / max(dist, 1e-4);
 
       // ---- Aerial perspective --------------------------------------------
-      // Real air, but six times as thick for the land. Blue is removed first
+      // Real air for the land (slightly thick). Blue is removed first
       // and replaced by the sky's own colour along the horizon.
       if (uAerial > 0.001) {
         float altDensity = exp(-max(P.y, 0.0) / 9000.0);
