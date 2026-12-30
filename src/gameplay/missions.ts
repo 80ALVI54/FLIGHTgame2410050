@@ -190,18 +190,6 @@ export const FREE_SPOTS: FreeLocation[] = [
     airspeed: 175,
   },
   {
-    id: 'towers',
-    title: 'TWIN TOWERS',
-    tag: 'METRO CITY · TOWERS',
-    description: 'Fly past the twin round towers and their glowing glass bridge over the city canal.',
-    env: 'world',
-    x: 8500,
-    z: 14300,
-    altAGL: 120,
-    heading: 0,
-    airspeed: 150,
-  },
-  {
     id: 'city',
     title: 'METRO CITY FLYOVER',
     tag: 'METRO CITY · LATE AFTERNOON',
