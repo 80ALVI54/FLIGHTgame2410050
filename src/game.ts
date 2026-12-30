@@ -13,7 +13,7 @@ import { CHARACTERS, FREE_FLIGHT_MISSION, FREE_LOCATIONS, type FreeLocation, typ
 import type { CharacterId, Difficulty, MissionHost, MissionResult } from './gameplay/types';
 import type { HUD } from './ui/hud';
 import { Carrier, HANGAR_BAY } from './world/carrier';
-import { City } from './world/city';
+import { City, cityHalfExtent } from './world/city';
 import { ENV_PRESETS, SkySystem } from './world/sky';
 import { duskAt } from './world/atmosphere';
 import { MountainForest } from './world/forest';
@@ -231,7 +231,12 @@ export class Game implements MissionHost {
     await nextFrame();
     this.city = new City(qp.cityGrid, this.shade);
     this.scene.add(this.city.group);
-    this.geographicFeatures = await GeographicFeatureStream.create(this.scene, (message) => this.notify(message));
+    this.geographicFeatures = await GeographicFeatureStream.create(
+      this.scene,
+      (message) => this.notify(message),
+      this.city.material,
+      cityHalfExtent(qp.cityGrid),
+    );
     progress('DRAWING INTERIOR ROOMS & LIGHTING THE DECK', 82);
     await nextFrame();
     this.applyEnvShaders();
@@ -1839,6 +1844,7 @@ export class Game implements MissionHost {
     if (this.city) this.city.dispose();
     this.city = new City(qp.cityGrid, this.shade);
     this.scene.add(this.city.group);
+    this.geographicFeatures?.setCity(this.city.material, cityHalfExtent(qp.cityGrid));
     this.applyEnvShaders();
     const focus = this.state === 'menu' && this.menuMode === 'attract' ? this.attractPos : this.player ? this.player.position : this.camera.position;
     this.terrain.prime(focus.x, focus.z);

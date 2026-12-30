@@ -258,6 +258,12 @@ export function generateCityLayout(N: number): CityLayout {
   return { N, cells, pass2, pass3, riverCol, roadCells, buildingCells, connectedRoads, removedIslands };
 }
 
+/** Half width in metres of the procedural city square for a grid size. */
+export function cityHalfExtent(gridSize: number): number {
+  const n = gridSize % 2 === 0 ? gridSize + 1 : gridSize;
+  return (n / 2) * CITY.tile + CITY.tile * 0.4;
+}
+
 // ============================================================================
 // GEOMETRY BUILDERS
 // ============================================================================

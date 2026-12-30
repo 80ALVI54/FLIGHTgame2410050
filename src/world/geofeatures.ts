@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { corridorAssetUrl, fetchGzip } from './geodata';
-import { terrainHeight } from './terrain';
+import { CITY, terrainHeight } from './terrain';
 
 interface OSMLine {
   c?: string;
@@ -107,28 +107,46 @@ export class GeographicFeatureStream {
   private readonly inFlight = new Set<string>();
   private readonly roads = new THREE.MeshBasicMaterial({ color: 0x363a3a, side: THREE.DoubleSide });
   private readonly rivers = new THREE.MeshBasicMaterial({ color: 0x416d83, side: THREE.DoubleSide });
-  private readonly buildings = new THREE.MeshStandardMaterial({ color: 0xb5a890, roughness: 0.9, side: THREE.DoubleSide });
+  /** Same facade material as the procedural city, so every building has windows. */
+  private buildingMaterial: THREE.Material;
+  /** Half width of the procedural city square. Its own buildings cover this area. */
+  private cityHalf: number;
   private readonly onError: (message: string) => void;
   private wanted = new Set<string>();
 
-  private constructor(index: OSMIndex, onError: (message: string) => void) {
+  private constructor(index: OSMIndex, onError: (message: string) => void, buildingMaterial: THREE.Material, cityHalf: number) {
     this.group.name = 'geographic-feature-stream';
     this.tileSize = index.tileSizeMeters;
     this.attribution = index.attribution;
     this.available = new Set(index.chunks);
     this.onError = onError;
+    this.buildingMaterial = buildingMaterial;
+    this.cityHalf = cityHalf;
   }
 
-  static async create(scene: THREE.Scene, onError: (message: string) => void): Promise<GeographicFeatureStream> {
+  static async create(scene: THREE.Scene, onError: (message: string) => void, buildingMaterial: THREE.Material, cityHalf: number): Promise<GeographicFeatureStream> {
     const response = await fetch(corridorAssetUrl('osm/index.json'));
     if (!response.ok) throw new Error(`Failed to load OpenStreetMap corridor index (${response.status} ${response.statusText}).`);
     const index = (await response.json()) as OSMIndex;
     if (index.version !== 1 || index.tileSizeMeters !== 2_000 || index.compression !== 'gzip' || !Array.isArray(index.chunks)) {
       throw new Error('OpenStreetMap corridor index is incompatible with this game build.');
     }
-    const stream = new GeographicFeatureStream(index, onError);
+    const stream = new GeographicFeatureStream(index, onError, buildingMaterial, cityHalf);
     scene.add(stream.group);
     return stream;
+  }
+
+  /** Quality change: the city is rebuilt with a new material and grid size. */
+  setCity(buildingMaterial: THREE.Material, cityHalf: number): void {
+    if (this.buildingMaterial === buildingMaterial && this.cityHalf === cityHalf) return;
+    this.buildingMaterial = buildingMaterial;
+    this.cityHalf = cityHalf;
+    // Loaded tiles still hold the old look; drop them and load again.
+    for (const group of this.loaded.values()) {
+      this.group.remove(group);
+      disposeChunk(group);
+    }
+    this.loaded.clear();
   }
 
   update(x: number, z: number): void {
@@ -215,41 +233,122 @@ export class GeographicFeatureStream {
     group.name = `osm-${key}`;
     const roadPositions: number[] = [];
     const riverPositions: number[] = [];
-    const buildingPositions: number[] = [];
     for (const line of chunk.roads) pushRibbon(roadPositions, line, 0.35);
     for (const line of chunk.rivers) pushRibbon(riverPositions, line, 0.55);
+
+    // Buildings use the city facade shader: position, normal, uv and aInfo
+    // (cols, rows, seed, style) per vertex, like the procedural city blocks.
+    const bPos: number[] = [];
+    const bNor: number[] = [];
+    const bUv: number[] = [];
+    const bInfo: number[] = [];
+    const bIdx: number[] = [];
 
     for (let i = 0; i < chunk.buildings.length; i++) {
       const building = chunk.buildings[i];
       const points = pathPoints(building.p);
-      if (points.length > 1 && points[0].distanceTo(points[points.length - 1]) < 0.01) points.pop();
+      if (points.length > 1 && points[0].distanceTo(points[points.length - 1]) < 0.5) points.pop();
       if (points.length < 3) continue;
-      const centerX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
-      const centerZ = points.reduce((sum, point) => sum + point.y, 0) / points.length;
-      const bottom = terrainHeight(centerX, centerZ);
-      const top = bottom + Math.max(3, Math.min(building.h, 55));
-      const triangles = THREE.ShapeUtils.triangulateShape(points, []);
-      for (const triangle of triangles) {
-        buildingPositions.push(
-          points[triangle[0]].x, top, points[triangle[0]].y,
-          points[triangle[1]].x, top, points[triangle[1]].y,
-          points[triangle[2]].x, top, points[triangle[2]].y,
-        );
+      let centerX = 0;
+      let centerZ = 0;
+      for (const point of points) {
+        centerX += point.x;
+        centerZ += point.y;
       }
+      centerX /= points.length;
+      centerZ /= points.length;
+      // Inside the procedural city square the city makes its own buildings.
+      if (Math.abs(centerX - CITY.x) <= this.cityHalf && Math.abs(centerZ - CITY.z) <= this.cityHalf) continue;
+
+      const bottom = terrainHeight(centerX, centerZ);
+      const height = Math.max(3, Math.min(building.h, 55));
+      const top = bottom + height;
+
+      // Deterministic style and seed from the footprint centre.
+      const roll = Math.abs(Math.sin(centerX * 12.9898 + centerZ * 78.233) * 43758.5453) % 1;
+      const style = roll < 0.34 ? 1 : roll < 0.60 ? 2 : roll < 0.80 ? 4 : roll < 0.92 ? 5 : 0;
+      const seed = (Math.abs(Math.sin(centerX * 39.346 + centerZ * 11.135) * 24634.6345) % 1) * 900 + 0.137;
+      const rows = Math.max(1, Math.round(height / 4.8));
+
+      // Walls must face outward: walk the outline clockwise in the (x, z) plane.
+      let area2 = 0;
       for (let j = 0; j < points.length; j++) {
         const a = points[j];
         const b = points[(j + 1) % points.length];
-        pushQuad(buildingPositions, [a.x, bottom, a.y], [b.x, bottom, b.y], [b.x, top, b.y], [a.x, top, a.y]);
+        area2 += a.x * b.y - b.x * a.y;
+      }
+      if (area2 > 0) points.reverse();
+      for (let j = 0; j < points.length; j++) {
+        const a = points[j];
+        const b = points[(j + 1) % points.length];
+        const dx = b.x - a.x;
+        const dz = b.y - a.y;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.5) continue;
+        const cols = Math.max(1, Math.round(len / 8.5));
+        const nx = -dz / len;
+        const nz = dx / len;
+        const base = bPos.length / 3;
+        bPos.push(a.x, bottom, a.y, b.x, bottom, b.y, b.x, top, b.y, a.x, top, a.y);
+        for (let k = 0; k < 4; k++) {
+          bNor.push(nx, 0, nz);
+          bInfo.push(cols, rows, seed, style);
+        }
+        bUv.push(0, 0, 1, 0, 1, 1, 0, 1);
+        bIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+
+      // Roof (uv.x = -1 tells the shader this is a roof, not a facade).
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const point of points) {
+        minX = Math.min(minX, point.x);
+        maxX = Math.max(maxX, point.x);
+        minZ = Math.min(minZ, point.y);
+        maxZ = Math.max(maxZ, point.y);
+      }
+      const spanX = Math.max(maxX - minX, 0.5);
+      const spanZ = Math.max(maxZ - minZ, 0.5);
+      const triangles = THREE.ShapeUtils.triangulateShape(points, []);
+      for (const triangle of triangles) {
+        const a = points[triangle[0]];
+        const b = points[triangle[1]];
+        const c = points[triangle[2]];
+        // Face up: y part of (b - a) x (c - a) must be positive.
+        const up = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
+        const tri = up < 0 ? [a, c, b] : [a, b, c];
+        const base = bPos.length / 3;
+        for (const p of tri) {
+          bPos.push(p.x, top, p.y);
+          bNor.push(0, 1, 0);
+          bUv.push(-1, 0.15 + 0.6 * 0.5 * ((p.x - minX) / spanX + (p.y - minZ) / spanZ));
+          bInfo.push(-1, 0, seed, style);
+        }
+        bIdx.push(base, base + 1, base + 2);
       }
       if (i > 0 && i % 500 === 0) await nextFrame();
     }
 
     const roadMesh = makeMesh(roadPositions, this.roads, 'osm-roads');
     const riverMesh = makeMesh(riverPositions, this.rivers, 'osm-rivers');
-    const buildingMesh = makeMesh(buildingPositions, this.buildings, 'osm-buildings');
     if (roadMesh) group.add(roadMesh);
     if (riverMesh) group.add(riverMesh);
-    if (buildingMesh) group.add(buildingMesh);
+    if (bPos.length > 0) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(bNor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(bUv, 2));
+      geo.setAttribute('aInfo', new THREE.Float32BufferAttribute(bInfo, 4));
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(bIdx), 1));
+      geo.computeBoundingSphere();
+      const buildingMesh = new THREE.Mesh(geo, this.buildingMaterial);
+      buildingMesh.name = 'osm-buildings';
+      buildingMesh.frustumCulled = true;
+      buildingMesh.receiveShadow = true;
+      group.add(buildingMesh);
+    }
     return group;
   }
 
@@ -259,6 +358,5 @@ export class GeographicFeatureStream {
     this.group.removeFromParent();
     this.roads.dispose();
     this.rivers.dispose();
-    this.buildings.dispose();
   }
 }
