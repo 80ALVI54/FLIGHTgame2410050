@@ -247,13 +247,9 @@ export class MissionRunner {
   private initFree(): void {
     const loc = this.freeLocation ?? { id: 'ocean', x: -29000, z: 14000, altAGL: 600, heading: 0, airspeed: 160 } as FreeLocation;
     this.stage = 'flight';
-    let x = loc.x;
+    const x = loc.x;
     const z = loc.z;
-    let y = terrainHeight(x, z) + loc.altAGL;
-    if (loc.id === 'canyon') {
-      x = corridorCenterX(CANYON, z);
-      y = corridorFloor(CANYON, z) + loc.altAGL;
-    }
+    const y = terrainHeight(x, z) + loc.altAGL;
     this.host.player.reset(new THREE.Vector3(x, y, z), loc.heading, loc.airspeed, {});
     this.objectives.length = 0;
     this.checkpointAvailable = false;
