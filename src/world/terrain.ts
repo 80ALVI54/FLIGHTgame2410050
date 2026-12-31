@@ -614,7 +614,10 @@ const TERRAIN_FRAG = /* glsl */ `
       step(0.0, satelliteUv.x) * step(satelliteUv.x, 1.0) *
       step(0.0, satelliteUv.y) * step(satelliteUv.y, 1.0);
     vec3 satelliteColor = texture2D(uSatelliteMap, clamp(satelliteUv, 0.001, 0.999)).rgb;
-    albedo = mix(albedo, satelliteColor, inSatelliteMap * 0.88);
+    // Low plains read as water in the satellite picture; let the ground
+    // texture show through there so the land looks like land, not sea.
+    float satBlend = inSatelliteMap * mix(0.35, 0.88, smoothstep(4.0, 40.0, h));
+    albedo = mix(albedo, satelliteColor, satBlend);
 
     // ---- Lighting -----------------------------------------------------------
     float ndl = max(dot(Nb, normalize(uSunDir)), 0.0);
