@@ -35,9 +35,10 @@ export const ATMOS = {
 export const SKY_LUT_W = 96;
 export const SKY_LUT_H = 48;
 
-/** Air thickness for land, relative to real air. Six times was too much: hills at
- * 10 km turned solid blue. Real air keeps the far peaks visible. */
-export const LAND_AIR_SCALE = 1.2;
+/** Air thickness for land, relative to real air. Six was too much and 1.2 made
+ * the sky's bright haze wash nearby hills blue. 0.3 keeps close hills green
+ * and only turns the far peaks hazy blue. */
+export const LAND_AIR_SCALE = 0.3;
 
 export function rayleighPhase(mu: number): number {
   return (3 / (16 * Math.PI)) * (1 + mu * mu);

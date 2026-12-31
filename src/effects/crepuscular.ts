@@ -13,7 +13,7 @@ import { SHADE_GLSL } from '../world/sunshade';
 //    Lit mist adds warm light; the result is strongest when looking near the sun.
 // 3. The beams are smoothed with a depth-aware filter so they do not bleed
 //    across jets and mountain edges.
-// 4. The final pass adds aerial perspective (land air is 6x thicker than real
+// 4. The final pass adds aerial perspective (land air is thinner than real
 //    air; blue goes first and sky colour comes in), white ground mist, the
 //    beams, exposure (the city dusk gets twice the valley exposure) and a soft
 //    shoulder that maps brightness so nothing clips to white.
