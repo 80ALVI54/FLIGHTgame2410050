@@ -981,10 +981,11 @@ export class Terrain {
       const level = this.levels[l];
       const cbx = Math.floor(x / level.blockSize);
       const cbz = Math.floor(z / level.blockSize);
-      // Remove blocks that fell outside the 5x5 window.
+      // Remove blocks only once they are well outside the window, so a fresh
+      // ring is built before the old one disappears (no holes during fast flight).
       for (const [key, mesh] of level.blocks) {
         const [bx, bz] = key.split(',').map(Number);
-        if (Math.abs(bx - cbx) > level.half + 1 || Math.abs(bz - cbz) > level.half + 1) {
+        if (Math.abs(bx - cbx) > level.half + 2 || Math.abs(bz - cbz) > level.half + 2) {
           this.group.remove(mesh);
           mesh.geometry.dispose();
           (mesh.material as THREE.Material).dispose();
@@ -1008,8 +1009,8 @@ export class Terrain {
       const centerZ = Math.floor(z / level.blockSize);
       const keep =
         job.level >= skippedBelow &&
-        Math.abs(job.bx - centerX) <= level.half + 1 &&
-        Math.abs(job.bz - centerZ) <= level.half + 1;
+        Math.abs(job.bx - centerX) <= level.half + 2 &&
+        Math.abs(job.bz - centerZ) <= level.half + 2;
       if (!keep) this.pending.delete(`${job.level}:${job.bx},${job.bz}`);
       return keep;
     });
@@ -1021,9 +1022,37 @@ export class Terrain {
       }
     }
     this.buildQueue.sort((a, b) => a.level - b.level || a.dist - b.dist);
+    // Build the nearest blocks right away so the ground under and ahead of the
+    // aircraft is never missing while the async queue catches up.
+    let syncBuilt = 0;
+    const syncBudget = Math.min(budget, 6);
+    while (this.buildQueue.length > 0 && syncBuilt < syncBudget) {
+      const job = this.buildQueue[0];
+      const level = this.levels[job.level];
+      const centerX = Math.floor(x / level.blockSize);
+      const centerZ = Math.floor(z / level.blockSize);
+      if (Math.abs(job.bx - centerX) > level.half + 2 || Math.abs(job.bz - centerZ) > level.half + 2) {
+        this.buildQueue.shift();
+        this.pending.delete(`${job.level}:${job.bx},${job.bz}`);
+        continue;
+      }
+      const blockKey = `${job.bx},${job.bz}`;
+      if (level.blocks.has(blockKey)) {
+        this.buildQueue.shift();
+        this.pending.delete(`${job.level}:${job.bx},${job.bz}`);
+        continue;
+      }
+      this.buildQueue.shift();
+      this.pending.delete(`${job.level}:${job.bx},${job.bz}`);
+      const mesh = this.makeBlock(job.level, job.bx, job.bz);
+      this.group.add(mesh);
+      level.blocks.set(blockKey, mesh);
+      syncBuilt++;
+    }
     this.scheduleBuilds();
-    // Plant a few pine blocks near the aircraft each frame.
-    this.updatePines(x, z, 3);
+    // Plant pine blocks near the aircraft, but only a couple per frame so the
+    // height queries do not stall the frame.
+    this.updatePines(x, z, 1);
   }
 
   /** Stream pine blocks around the aircraft: build those near, drop those far. */
@@ -1033,7 +1062,7 @@ export class Terrain {
     const R = Math.ceil(PINE_KEEP / PINE_BLOCK);
     for (const [key, mesh] of this.pineBlocks) {
       const [bx, bz] = key.split(',').map(Number);
-      if (Math.abs(bx - cbx) > R || Math.abs(bz - cbz) > R) {
+      if (Math.abs(bx - cbx) > R + 1 || Math.abs(bz - cbz) > R + 1) {
         this.group.remove(mesh);
         mesh.dispose();
         this.pineBlocks.delete(key);
@@ -1053,14 +1082,17 @@ export class Terrain {
       }
     }
     todo.sort((a, b) => a.d - b.d);
-    const count = Math.min(todo.length, budget);
-    for (let i = 0; i < count; i++) {
+    const start = performance.now();
+    let built = 0;
+    const limit = Math.min(todo.length, budget);
+    for (let i = 0; i < limit && (built === 0 || performance.now() - start < 3); i++) {
       const t = todo[i];
       const mesh = this.buildPineBlock(t.bx, t.bz);
       if (mesh) {
         this.group.add(mesh);
         this.pineBlocks.set(`${t.bx},${t.bz}`, mesh);
       }
+      built++;
     }
   }
 
@@ -1107,7 +1139,7 @@ export class Terrain {
     if (countTrees === 0) return null;
     const mesh = new THREE.InstancedMesh(this.pineGeo, this.pineMat, countTrees);
     mesh.name = `pines-${bx}-${bz}`;
-    mesh.frustumCulled = false;
+    mesh.frustumCulled = true;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     const m = new THREE.Matrix4();
@@ -1123,6 +1155,7 @@ export class Terrain {
       mesh.setMatrixAt(i, m);
     }
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
     return mesh;
   }
 
@@ -1135,7 +1168,7 @@ export class Terrain {
       let built = 0;
       // Spend only a short slice of the frame, so fast machines fill every ring
       // at once and slow machines still finish at least one block per frame.
-      const slice = 4;
+      const slice = 8;
       const start = performance.now();
       while (this.buildQueue.length > 0 && (built === 0 || performance.now() - start < slice)) {
         const job = this.buildQueue.shift()!;
@@ -1144,7 +1177,7 @@ export class Terrain {
         const level = this.levels[job.level];
         const cbx = Math.floor(this.currentX / level.blockSize);
         const cbz = Math.floor(this.currentZ / level.blockSize);
-        if (Math.abs(job.bx - cbx) > level.half + 1 || Math.abs(job.bz - cbz) > level.half + 1) continue;
+        if (Math.abs(job.bx - cbx) > level.half + 2 || Math.abs(job.bz - cbz) > level.half + 2) continue;
         const blockKey = `${job.bx},${job.bz}`;
         if (level.blocks.has(blockKey)) continue;
         const mesh = this.makeBlock(job.level, job.bx, job.bz);

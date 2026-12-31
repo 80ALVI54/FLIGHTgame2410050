@@ -6,7 +6,7 @@ import type { SunShade } from './sunshade';
 const CHUNK_SIZE = 760;
 const CHUNK_RADIUS = 2;
 const TREE_SPACING = 18;
-const TREES_PER_FRAME = 2;
+const TREES_PER_FRAME = 1;
 
 interface TreeInstance {
   x: number;
@@ -134,11 +134,14 @@ export class MountainForest {
       this.queued = [...this.desired].filter((key) => !this.chunks.has(key));
     }
 
-    for (let built = 0; built < TREES_PER_FRAME && this.queued.length > 0; built++) {
+    const start = performance.now();
+    let built = 0;
+    while (this.queued.length > 0 && built < TREES_PER_FRAME && (built === 0 || performance.now() - start < 3)) {
       const key = this.queued.shift()!;
       if (!this.desired.has(key) || this.chunks.has(key)) continue;
       const [tx, tz] = key.split(',').map(Number);
       this.chunks.set(key, this.buildChunk(tx, tz));
+      built++;
     }
   }
 
